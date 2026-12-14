@@ -4528,7 +4528,7 @@ const NBAGuessGame = () => {
               </div>
             )}
             <div className="game-header__season-note" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.84rem', margin: '0 0 4px', lineHeight: 1.25 }}>
-              Data through the <strong>2024-2025</strong> NBA season (no current season info yet).
+              Data through the <strong>2025-2026</strong> NBA season (no current season info yet).
             </div>
           </div>
 
