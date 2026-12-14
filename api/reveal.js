@@ -1,7 +1,6 @@
-const ONRENDER_API_BASE = 'https://nba-mantle-6-5.onrender.com/api';
-
 import { DAILY_PLAYERS } from '../src/data/dailyPlayers.js';
 import { BALL_KNOWLEDGE_DAILY_PLAYERS } from '../src/data/ballKnowledgeDailyPlayers.js';
+import { scoreGuess } from './_mantle.js';
 
 function json(res, status, body) {
   res.statusCode = status;
@@ -26,35 +25,6 @@ function resolveDailyTarget({ mode, dailyNumber }) {
   return String(list[idx % list.length] ?? '');
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function postUpstreamGuessWithRetry(payload, { attempts = 3, timeoutMs = 12000, retryDelayMs = 500 } = {}) {
-  let lastStatus = null;
-  let lastError = null;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const r = await fetch(`${ONRENDER_API_BASE}/guess`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-      const data = await r.json().catch(() => null);
-      if (r.ok && data) return { ok: true, status: r.status, data };
-      lastStatus = r.status;
-      lastError = new Error(`Upstream status ${r.status}`);
-    } catch (error) {
-      lastError = error;
-    } finally {
-      clearTimeout(timeout);
-    }
-    if (attempt < attempts - 1) await sleep(retryDelayMs * (attempt + 1));
-  }
-  return { ok: false, status: lastStatus, error: lastError };
-}
-
 export default async function handler(req, res) {
   const startedAt = Date.now();
   if (req.method !== 'POST') {
@@ -72,41 +42,14 @@ export default async function handler(req, res) {
   if (!answer) return json(res, 400, { error: 'Missing dailyNumber' });
 
   try {
-    // Ask upstream for top_5 by doing a self-guess.
-    const upstreamStartedAt = Date.now();
-    // Daily targets come from our curated lists, so avoid an extra canonicalization lookup here.
-    const upstream = await postUpstreamGuessWithRetry({ guess: answer, target: answer });
-    if (!upstream.ok) {
-      console.error('[api/reveal] upstream error', {
-        mode,
-        dailyNumber,
-        status: upstream.status ?? null,
-        upstreamMs: Date.now() - upstreamStartedAt,
-        totalMs: Date.now() - startedAt,
-        message: upstream.error?.message || 'Unknown upstream failure',
-      });
-      // Graceful fallback: still return answer even when top_5 lookup fails.
-      return json(res, 200, { answer, top_5: [] });
-    }
-    const data = upstream.data;
-    const top_5 = Array.isArray(data?.top_5) ? data.top_5 : [];
-    console.log('[api/reveal] success', {
-      mode,
-      dailyNumber,
-      status: upstream.status ?? null,
-      top5Count: top_5.length,
-      upstreamMs: Date.now() - upstreamStartedAt,
-      totalMs: Date.now() - startedAt,
-    });
+    const result = scoreGuess(answer, answer);
+    const top_5 = result.status === 200 && Array.isArray(result.body?.top_5) ? result.body.top_5 : [];
+    console.log('[api/reveal] success', { mode, dailyNumber, top5Count: top_5.length, totalMs: Date.now() - startedAt });
     return json(res, 200, { answer, top_5 });
   } catch (error) {
-    console.error('[api/reveal] upstream unreachable', {
-      mode,
-      dailyNumber,
-      totalMs: Date.now() - startedAt,
-      message: error?.message || 'unknown',
-    });
-    return json(res, 502, { error: 'Upstream unreachable' });
+    // Graceful fallback: still return answer even when top_5 lookup fails.
+    console.error('[api/reveal] scoring failed', { mode, dailyNumber, message: error?.message || 'unknown' });
+    return json(res, 200, { answer, top_5: [] });
   }
 }
 

@@ -132,7 +132,7 @@ async function main() {
   const targetsFromArg = process.argv.find((a) => a.startsWith('--targetsFrom='));
   const targetsFrom = targetsFromArg ? targetsFromArg.split('=')[1] : 'gameplayLists';
   const apiBaseArg = process.argv.find((a) => a.startsWith('--apiBase='));
-  const API_BASE = apiBaseArg ? apiBaseArg.split('=')[1] : 'https://nba-mantle-6-5.onrender.com/api';
+  const API_BASE = apiBaseArg ? apiBaseArg.split('=')[1] : 'https://nba-deployment.vercel.app/api';
   const forceNamesArg = process.argv.find((a) => a.startsWith('--forceNames='));
   const forceNames = forceNamesArg
     ? forceNamesArg.split('=')[1].split(',').map((s) => s.trim()).filter(Boolean)

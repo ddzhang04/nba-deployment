@@ -555,9 +555,8 @@ const NBAGuessGame = () => {
     };
   }, []);
 
-  // API base URL - updated to match your backend
-  const API_BASE = 'https://nba-mantle-6-5.onrender.com/api';
-  // Same-origin /api — only daily/hardcore guess + reveal + ceiling (answers stay off the client).
+  // Same-origin /api: scoring, player lists and daily guess/reveal/ceiling all run in this
+  // app's own serverless functions (daily answers stay off the client).
   const SECURE_API_BASE = useMemo(() => {
     try {
       const fromEnv = typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_ORIGIN;
@@ -568,6 +567,7 @@ const NBAGuessGame = () => {
     } catch {}
     return '/api';
   }, []);
+  const API_BASE = SECURE_API_BASE;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const fetchWithTimeout = async (url, options = {}, timeoutMs = 15000) => {
