@@ -2121,6 +2121,19 @@ const NBAGuessGame = () => {
     }
   };
   const todayYmdNY = getYmdInTimeZone(new Date(nowTs), 'America/New_York');
+  // Seasonal theme: Dec 20 - Jan 1 (New York date). ?holiday=xmas / ?holiday=off override for testing.
+  const holidayTheme = useMemo(() => {
+    let forced = null;
+    try {
+      forced = new URLSearchParams(window.location.search).get('holiday');
+    } catch {}
+    if (forced === 'off') return null;
+    if (forced === 'xmas') return 'xmas';
+    const md = String(todayYmdNY || '').slice(5);
+    if (!md) return null;
+    return md >= '12-20' || md <= '01-01' ? 'xmas' : null;
+  }, [todayYmdNY]);
+  const isChristmasDay = String(todayYmdNY || '').slice(5) === '12-25';
   const lastTodayYmdNYRef = useRef(null);
   useEffect(() => {
     if (!todayYmdNY) return;
@@ -4307,7 +4320,7 @@ const NBAGuessGame = () => {
   };
 
   return (
-    <div className="nm-root" style={{
+    <div className={`nm-root${holidayTheme ? ` nm-holiday-${holidayTheme}` : ''}`} style={{
       minHeight: '100vh',
       background: [
         // subtle vignette
@@ -4504,6 +4517,14 @@ const NBAGuessGame = () => {
             <p style={{ color: '#dbeafe', margin: '0 0 4px', fontSize: '0.95rem', lineHeight: 1.25, fontWeight: 700 }}>
               Guess the mystery NBA player - each guess shows your similarity score.
             </p>
+            {holidayTheme === 'xmas' && (
+              <div className="nm-holiday-banner" role="note">
+                <span aria-hidden="true">🎄</span>
+                {isChristmasDay
+                  ? "Christmas Day puzzle: today's mystery player has plenty of Christmas Day history."
+                  : 'Happy holidays from NBA Mantle. Christmas Day has a special daily.'}
+              </div>
+            )}
             <div className="game-header__season-note" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.84rem', margin: '0 0 4px', lineHeight: 1.25 }}>
               Data through the <strong>2024-2025</strong> NBA season (no current season info yet).
             </div>

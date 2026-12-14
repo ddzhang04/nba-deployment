@@ -481,7 +481,27 @@ const BASE_DAILY_PLAYERS = [
   "Derek Fisher",
 ];
 
-export const DAILY_PLAYERS = shuffleDeterministic(
-  BASE_DAILY_PLAYERS,
-  `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-daily`
+/**
+ * Holiday pins: put a fitting player on a holiday's puzzle by swapping them with whoever
+ * the shuffle put there. Only pin days that are still in the future (and only swap with a
+ * future slot) so no already-played puzzle changes.
+ * `index` is the 0-based list index: Daily #N uses index N - 1.
+ */
+const DAILY_HOLIDAY_PINS = [
+  { index: 273, player: 'Kobe Bryant', note: 'Daily #274, Christmas Day 2026-12-25' },
+];
+
+const applyHolidayPins = (list, pins) => {
+  const out = [...list];
+  for (const { index, player } of pins) {
+    const from = out.indexOf(player);
+    if (from < 0 || index < 0 || index >= out.length || from === index) continue;
+    [out[index], out[from]] = [out[from], out[index]];
+  }
+  return out;
+};
+
+export const DAILY_PLAYERS = applyHolidayPins(
+  shuffleDeterministic(BASE_DAILY_PLAYERS, `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-daily`),
+  DAILY_HOLIDAY_PINS
 );
