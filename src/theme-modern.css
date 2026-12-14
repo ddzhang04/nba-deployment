@@ -560,3 +560,10 @@ div[style*='position: fixed'][style*='inset: 0'] a[href*='instagram'] {
   border-radius: 2px !important;
   color: var(--nm-text) !important;
 }
+
+@media (max-width: 768px) {
+  .nm-root .game-header h1.nm-wordmark {
+    font-size: 2rem !important;
+    margin: 2px 0 4px !important;
+  }
+}
