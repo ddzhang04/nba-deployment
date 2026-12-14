@@ -3397,27 +3397,45 @@ const NBAGuessGame = () => {
     resetPuzzleState();
   };
 
+  // Scroll only the guess list (not the page) so the given card is in view.
+  const scrollCardIntoList = (cardEl, behavior = 'smooth') => {
+    if (!cardEl) return;
+    const list = cardEl.closest('.nm-guess-history-scroll');
+    if (!list) return;
+    const listRect = list.getBoundingClientRect();
+    const cardRect = cardEl.getBoundingClientRect();
+    const top = list.scrollTop + (cardRect.top - listRect.top) - 8;
+    try {
+      list.scrollTo({ top: Math.max(0, top), behavior });
+    } catch {
+      list.scrollTop = Math.max(0, top);
+    }
+  };
+
   const maybeScrollAfterGuess = () => {
     const cardEl = pulseGuessCardRef.current;
     const historyEl = guessHistoryEndRef.current;
     const inputEl = guessSectionRef.current;
     if (!inputEl || (!historyEl && !cardEl)) return;
 
-    // 1) Take them to the new guess result.
+    // Keep the guess box on screen so they can keep guessing...
     try {
-      if (cardEl) {
-        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } else {
-        historyEl.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      const r = inputEl.getBoundingClientRect();
+      // When the guess list sits under the guess box (phones/tablets), line the
+      // guess box up with the top of the screen so the list gets the rest of it.
+      const stacked = window.matchMedia?.('(max-width: 1099px)').matches;
+      if (stacked ? Math.abs(r.top) > 12 : r.top < 0 || r.bottom > window.innerHeight) {
+        inputEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     } catch {}
 
-    // 2) Then bring them back up to keep guessing.
-    setTimeout(() => {
-      try {
-        inputEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } catch {}
-    }, 850);
+    // ...and bring the new result into view inside the guess list.
+    if (cardEl) {
+      scrollCardIntoList(cardEl);
+    } else {
+      const list = historyEl.closest('.nm-guess-history-scroll');
+      if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+    }
   };
 
   const confirmNow = async () => {
@@ -3857,7 +3875,7 @@ const NBAGuessGame = () => {
           // Scroll to the existing card and highlight it.
           setTimeout(() => {
             try {
-              pulseGuessCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              scrollCardIntoList(pulseGuessCardRef.current);
             } catch {}
           }, 50);
         }
@@ -4635,8 +4653,6 @@ const NBAGuessGame = () => {
                 🧹 Reset local data
               </button>
             )}
-            </div>
-
             <button
               type="button"
               className="header-buttons__more"
@@ -4655,8 +4671,9 @@ const NBAGuessGame = () => {
               }}
             >
               <span>🎮</span>
-              <span className="header-buttons__more-label">More / About</span>
+              <span className="header-buttons__more-label">More<span className="header-buttons__more-suffix"> / About</span></span>
             </button>
+            </div>
           </div>
 
           {/* Game Mode Selection */}
@@ -7218,7 +7235,7 @@ const NBAGuessGame = () => {
 
               {/* Universal end screen handles win/reveal/already-played */}
 
-              <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+              <div className="nm-action-row" style={{ display: 'flex', gap: '12px', marginTop: '16px', width: '100%', maxWidth: '400px', marginLeft: 'auto', marginRight: 'auto' }}>
                 {!dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
                   <button 
                     onClick={() => setConfirmAction('newGame')}

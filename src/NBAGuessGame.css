@@ -198,10 +198,16 @@ button, input, textarea, select {
     box-sizing: border-box;
   }
 
+  .header-buttons__tools {
+    flex-wrap: nowrap;
+  }
+
   .header-buttons__tools > button {
-    flex: 1 1 calc(33.333% - 6px);
+    flex: 1 1 auto;
     min-width: 0;
-    max-width: calc(33.333% - 4px);
+    max-width: none;
+    gap: 3px !important;
+    white-space: nowrap;
     box-sizing: border-box;
     justify-content: center;
     font-size: 11px !important;
@@ -1653,4 +1659,33 @@ button, input, textarea, select {
   color: #64748b;
   font-size: 0.76rem;
   line-height: 1.45;
+}
+/* Phone: keep the header short so the guess box is visible without scrolling */
+@media (max-width: 768px) {
+  .header-buttons__more-suffix {
+    display: none;
+  }
+
+  .game-header__past-row button {
+    padding: 6px 12px !important;
+    font-size: 12px !important;
+  }
+
+  .game-header__status {
+    margin-top: 4px !important;
+    font-size: 0.9rem !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .header-buttons__tools > button {
+    font-size: 10.5px !important;
+    padding: 8px 2px !important;
+  }
+}
+
+/* Wood floor color behind the app so overscroll / short pages never show white */
+html,
+body {
+  background-color: #2b170a;
 }
