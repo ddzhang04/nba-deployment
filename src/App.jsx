@@ -2126,7 +2126,9 @@ const NBAGuessGame = () => {
     let forced = null;
     try {
       forced = new URLSearchParams(window.location.search).get('holiday');
-    } catch {}
+    } catch {
+      forced = null;
+    }
     if (forced === 'off') return null;
     if (forced === 'xmas') return 'xmas';
     const md = String(todayYmdNY || '').slice(5);
