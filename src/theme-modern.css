@@ -4,18 +4,23 @@
  * so the overrides below need !important.
  */
 :root {
-  --nm-bg: #16140f;
-  --nm-bg2: #1d1a15;
-  --nm-bg3: #24211b;
-  --nm-bg4: #2c2822;
-  --nm-line: #332f28;
-  --nm-line2: #463f35;
-  --nm-gold: #d4af37;
-  --nm-gold2: #f3cf5e;
-  --nm-text: #f2ead8;
-  --nm-text2: #d9d1bf;
-  --nm-muted: #9a9282;
-  --nm-display: 'Oswald', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  /* NBA Mantle identity: dark slate court, basketball orange, wide heavy type, rounded shapes */
+  --nm-bg: #0d1117;
+  --nm-bg2: #141a22;
+  --nm-bg3: #1b222c;
+  --nm-bg4: #232b37;
+  --nm-line: #252e3b;
+  --nm-line2: #33404f;
+  --nm-gold: #ff7a1a;
+  --nm-gold2: #ffa45e;
+  --nm-gold-dim: #8a4a1a;
+  --nm-text: #eef2f7;
+  --nm-text2: #c5cdd8;
+  --nm-muted: #8592a3;
+  --nm-on-accent: #1b0f05;
+  --nm-r: 14px;
+  --nm-r-sm: 10px;
+  --nm-display: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
   --nm-body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
 }
 
@@ -26,9 +31,11 @@ body {
 
 .nm-root {
   background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 64px),
-    radial-gradient(1100px 600px at 50% -10%, rgba(212, 175, 55, 0.07), transparent 60%),
+    radial-gradient(circle at 50% 420px, transparent 0 179px, rgba(255, 255, 255, 0.035) 180px 182px, transparent 183px),
+    linear-gradient(to bottom, transparent 419px, rgba(255, 255, 255, 0.03) 420px 422px, transparent 423px),
+    radial-gradient(1200px 640px at 50% -12%, rgba(255, 122, 26, 0.16), transparent 62%),
     var(--nm-bg) !important;
+  background-attachment: fixed !important;
   color: var(--nm-text) !important;
   font-family: var(--nm-body) !important;
 }
@@ -39,7 +46,7 @@ body {
 .nm-root .guess-history-aside {
   background: var(--nm-bg2) !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 4px !important;
+  border-radius: var(--nm-r) !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
 }
@@ -59,8 +66,7 @@ body {
   font-weight: 700;
   font-size: clamp(2rem, 5vw, 3.2rem);
   line-height: 1;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--nm-text);
 }
 
@@ -77,8 +83,7 @@ body {
 .nm-root .game-header__season-note {
   color: var(--nm-muted) !important;
   font-family: var(--nm-display);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.005em;
   font-size: 0.72rem !important;
 }
 
@@ -90,9 +95,9 @@ body {
   border-color: var(--nm-line2) !important;
   color: var(--nm-muted) !important;
   background: transparent !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   font-family: var(--nm-display);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.005em;
   font-weight: 500 !important;
 }
 
@@ -101,12 +106,11 @@ body {
 .nm-root .game-header__past-row button {
   background: var(--nm-bg3) !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text2) !important;
   font-family: var(--nm-display) !important;
   font-weight: 500 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   box-shadow: none !important;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
@@ -126,18 +130,17 @@ body {
 .nm-root .game-header__mode-shell {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 .nm-root .nm-pill {
   background: transparent !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-muted) !important;
   font-family: var(--nm-display) !important;
   font-weight: 600 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
 }
 
 .nm-root .nm-pill:hover {
@@ -147,7 +150,7 @@ body {
 
 .nm-root .nm-pill--active,
 .nm-root .nm-pill--active:hover {
-  background: rgba(212, 175, 55, 0.12) !important;
+  background: rgba(255, 122, 26, 0.12) !important;
   border-color: var(--nm-gold) !important;
   color: var(--nm-gold2) !important;
 }
@@ -156,12 +159,11 @@ body {
 .nm-root .game-header__status > span {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 2px;
+  border-radius: var(--nm-r-sm);
   color: var(--nm-text2) !important;
   font-family: var(--nm-display);
   font-weight: 500 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   font-size: 0.85rem !important;
 }
 
@@ -178,8 +180,7 @@ body {
 .nm-root .nm-guess-box h3 {
   font-family: var(--nm-display);
   font-weight: 700 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   font-size: 1.3rem !important;
   color: var(--nm-text) !important;
 }
@@ -198,7 +199,7 @@ body {
 .nm-root #player-guess-input {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text) !important;
   font-family: var(--nm-body) !important;
   font-size: 17px !important;
@@ -212,14 +213,14 @@ body {
 .nm-root #player-guess-input:focus {
   outline: none !important;
   border-color: var(--nm-gold) !important;
-  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18) !important;
+  box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.18) !important;
 }
 
 .nm-root #player-suggestions,
 .nm-root [role='listbox'] {
   background: var(--nm-bg2) !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 .nm-root [role='listbox'] [role='option'] {
@@ -232,13 +233,12 @@ body {
 
 .nm-root .nm-submit {
   background: var(--nm-gold) !important;
-  color: #1a170f !important;
+  color: var(--nm-on-accent) !important;
   border: 1px solid var(--nm-gold2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   font-family: var(--nm-display) !important;
   font-weight: 700 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.005em;
   transition: background 0.15s ease, filter 0.15s ease;
 }
 
@@ -255,12 +255,11 @@ body {
 .nm-root .nm-btn-secondary {
   background: transparent !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text2) !important;
   font-family: var(--nm-display) !important;
   font-weight: 600 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.005em;
   font-size: 15px !important;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
@@ -279,31 +278,30 @@ body {
 .nm-root .guess-history-aside h3 {
   font-family: var(--nm-display);
   color: var(--nm-text) !important;
-  letter-spacing: 0.12em !important;
+  letter-spacing: 0.005em !important;
   font-weight: 600 !important;
 }
 
 .nm-root .nm-sort {
   background: transparent !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-muted) !important;
   font-family: var(--nm-display) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   font-weight: 500 !important;
 }
 
 .nm-root .nm-sort--active {
   border-color: var(--nm-gold) !important;
   color: var(--nm-gold2) !important;
-  background: rgba(212, 175, 55, 0.1) !important;
+  background: rgba(255, 122, 26, 0.1) !important;
 }
 
 .nm-root .nm-guess-history-scroll .nm-guess-card {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 .nm-root .nm-guess-history-scroll .nm-guess-card:hover {
@@ -314,13 +312,12 @@ body {
 .nm-root .nm-guess-history-scroll .nm-guess-card h4 {
   font-family: var(--nm-display);
   font-weight: 600 !important;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--nm-text) !important;
 }
 
 .nm-root .nm-guess-history-scroll .nm-guess-card div[style*='999px'] {
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   background: var(--nm-bg3) !important;
   border-color: var(--nm-line) !important;
   color: var(--nm-text2) !important;
@@ -357,7 +354,7 @@ div[style*='position: fixed'][style*='inset: 0'] > div,
   background: var(--nm-bg2) !important;
   border: 1px solid var(--nm-line2) !important;
   border-top: 2px solid var(--nm-gold) !important;
-  border-radius: 4px !important;
+  border-radius: var(--nm-r) !important;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6) !important;
   color: var(--nm-text) !important;
 }
@@ -367,15 +364,14 @@ div[style*='position: fixed'][style*='inset: 0'] h2,
 .nm-account-modal__title {
   font-family: var(--nm-display) !important;
   font-weight: 700 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.005em;
   color: var(--nm-text) !important;
 }
 
 div[style*='position: fixed'][style*='inset: 0'] h3,
 div[style*='position: fixed'][style*='inset: 0'] h4 {
   font-family: var(--nm-display) !important;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.005em;
 }
 
 /* Inner cards: navy/slate surfaces become the warm dark surface */
@@ -387,43 +383,42 @@ div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgb(15, 23, 4
 div[style*='position: fixed'][style*='inset: 0'] > div div[style*='linear-gradient'] {
   background: var(--nm-bg3) !important;
   border-color: var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 /* Primary blue buttons in popups become gold */
 div[style*='position: fixed'][style*='inset: 0'] button[style*='rgb(59, 130, 246)'],
 div[style*='position: fixed'][style*='inset: 0'] button[style*='#3b82f6'] {
   background: var(--nm-gold) !important;
-  color: #1a170f !important;
+  color: var(--nm-on-accent) !important;
   border: 1px solid var(--nm-gold2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   font-family: var(--nm-display) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.005em;
 }
 
 div[style*='position: fixed'][style*='inset: 0'] button {
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 /* Sign-in popup fields and buttons */
 .nm-account-modal__input {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text) !important;
 }
 
 .nm-account-modal__input:focus {
   border-color: var(--nm-gold) !important;
-  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18) !important;
+  box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.18) !important;
 }
 
 .nm-account-modal__row button[type='submit'],
 .nm-account-modal button[style*='rgb(34, 197, 94)'],
 .nm-account-modal button[style*='#22c55e'] {
   background: var(--nm-gold) !important;
-  color: #1a170f !important;
+  color: var(--nm-on-accent) !important;
   border: 1px solid var(--nm-gold2) !important;
 }
 
@@ -442,7 +437,7 @@ div[style*='position: fixed'][style*='inset: 0'] button {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line2) !important;
   border-top: 2px solid var(--nm-gold) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
 }
 
 .nm-root .nm-end-card--won {
@@ -453,40 +448,37 @@ div[style*='position: fixed'][style*='inset: 0'] button {
   color: var(--nm-gold2);
   font-family: var(--nm-display);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
 }
 
 .nm-root .nm-end-card div[style*='rgba(15'],
 .nm-root .nm-end-card div[style*='rgba(30'] {
   background: var(--nm-bg3) !important;
   border-color: var(--nm-line) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text2) !important;
 }
 
 .nm-root .nm-end-card button {
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   font-family: var(--nm-display) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   font-weight: 600 !important;
 }
 
 .nm-root .nm-postgame-view-toggle {
   background: transparent !important;
   border: 1px solid var(--nm-gold) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-gold2) !important;
   font-family: var(--nm-display) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.005em;
   font-weight: 600 !important;
   box-shadow: none !important;
 }
 
 .nm-root .nm-postgame-view-toggle:hover {
-  background: rgba(212, 175, 55, 0.1) !important;
+  background: rgba(255, 122, 26, 0.1) !important;
 }
 
 /* ---------- More games (in More / About) ---------- */
@@ -499,8 +491,7 @@ div[style*='position: fixed'][style*='inset: 0'] button {
 .nm-more-games__kicker {
   font-family: var(--nm-display);
   font-size: 12px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--nm-gold);
 }
 
@@ -510,7 +501,7 @@ div[style*='position: fixed'][style*='inset: 0'] button {
   padding: 14px 16px;
   background: var(--nm-bg3);
   border: 1px solid var(--nm-line2);
-  border-radius: 2px;
+  border-radius: var(--nm-r-sm);
   color: var(--nm-text2);
   text-decoration: none;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -523,15 +514,14 @@ div[style*='position: fixed'][style*='inset: 0'] button {
 
 .nm-more-games__card--featured {
   border-color: var(--nm-gold);
-  background: linear-gradient(180deg, rgba(212, 175, 55, 0.1), rgba(212, 175, 55, 0.02)), var(--nm-bg3);
+  background: linear-gradient(180deg, rgba(255, 122, 26, 0.1), rgba(255, 122, 26, 0.02)), var(--nm-bg3);
 }
 
 .nm-more-games__title {
   font-family: var(--nm-display);
   font-weight: 700;
   font-size: 1.35rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--nm-text);
 }
 
@@ -548,8 +538,7 @@ div[style*='position: fixed'][style*='inset: 0'] button {
   margin-top: 4px;
   font-family: var(--nm-display);
   font-size: 13px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
   color: var(--nm-gold2);
 }
 
@@ -557,7 +546,7 @@ div[style*='position: fixed'][style*='inset: 0'] button {
 div[style*='position: fixed'][style*='inset: 0'] a[href*='instagram'] {
   background: var(--nm-bg) !important;
   border: 1px solid var(--nm-line2) !important;
-  border-radius: 2px !important;
+  border-radius: var(--nm-r-sm) !important;
   color: var(--nm-text) !important;
 }
 
@@ -566,4 +555,32 @@ div[style*='position: fixed'][style*='inset: 0'] a[href*='instagram'] {
     font-size: 2rem !important;
     margin: 2px 0 4px !important;
   }
+}
+
+/* Mantle type: wide and heavy, normal case */
+.nm-wordmark {
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.nm-root .nm-guess-box h3,
+.nm-more-games__title,
+div[style*='position: fixed'][style*='inset: 0'] h2 {
+  font-weight: 800 !important;
+  letter-spacing: -0.01em;
+}
+
+/* Small labels stay compact caps for scanability */
+.nm-more-games__kicker,
+.nm-root .game-header__season-note {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.nm-root .nm-submit {
+  box-shadow: 0 8px 24px rgba(255, 122, 26, 0.25) !important;
+}
+
+.nm-root .nm-submit:disabled {
+  box-shadow: none !important;
 }
