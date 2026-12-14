@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import './NBAGuessGame.css'; // Import the CSS file
+import './theme-modern.css';
 import { isAllStarPlayerName, normalizePlayerName } from './data/allStarPlayers';
 import { DAILY_PLAYERS, getISODateForDailyIndexFromEpoch, getDailyPuzzleDayIndex } from './data/dailyPlayers';
 import { BALL_KNOWLEDGE_DAILY_PLAYERS } from './data/ballKnowledgeDailyPlayers';
@@ -4172,7 +4173,7 @@ const NBAGuessGame = () => {
     return '#ef4444';
   };
 
-  const ScoreBar = ({ score, showLabel = true }) => {
+  const ScoreBar = ({ score }) => {
     const percentage = Math.max(0, Math.min(100, score));
     const color = getScoreColor(score);
     
@@ -4182,9 +4183,9 @@ const NBAGuessGame = () => {
           style={{
             position: 'relative',
             width: '100%',
-            height: '24px',
-            backgroundColor: '#f3f4f6',
-            borderRadius: '12px',
+            height: '10px',
+            backgroundColor: 'rgba(242, 234, 216, 0.08)',
+            borderRadius: '2px',
             overflow: 'hidden'
           }}
         >
@@ -4197,29 +4198,16 @@ const NBAGuessGame = () => {
               transition: 'width 0.3s ease'
             }}
           />
-          {showLabel && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                transform: 'translate(-50%, -50%)',
-                color: percentage > 30 ? 'white' : color,
-                textShadow: percentage > 30 ? '0 1px 2px rgba(0,0,0,0.8)' : 'none',
-                fontWeight: 'bold',
-                fontSize: '12px'
-              }}
-            >
-              {score}
-            </div>
-          )}
         </div>
         <div
           style={{
             color: color,
-            fontWeight: 'bold',
-            fontSize: '12px',
-            minWidth: '40px'
+            fontWeight: 700,
+            fontSize: '14px',
+            minWidth: '52px',
+            textAlign: 'right',
+            fontFamily: "'Oswald', 'Barlow', sans-serif",
+            letterSpacing: '0.04em'
           }}
         >
           {score}/100
@@ -4319,7 +4307,7 @@ const NBAGuessGame = () => {
   };
 
   return (
-    <div style={{
+    <div className="nm-root" style={{
       minHeight: '100vh',
       background: [
         // subtle vignette
@@ -4508,7 +4496,7 @@ const NBAGuessGame = () => {
           </div>
           <div className="game-header__title-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '6px' }}>
             <span style={{ fontSize: '25px' }}>🏀</span>
-            <h1 style={{ fontSize: '2rem', fontWeight: 700, margin: 0, letterSpacing: '0.2px', background: 'linear-gradient(45deg, #fbbf24, #fb7185)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>NBA Mantle</h1>
+            <h1 className="nm-wordmark">NBA <span className="nm-wordmark__accent">Mantle</span></h1>
             <span style={{ fontSize: '25px' }}>🎯</span>
           </div>
 
@@ -4719,6 +4707,7 @@ const NBAGuessGame = () => {
                   <button
                     key={pill.id}
                     type="button"
+                    className={`nm-pill${pill.isActive ? ' nm-pill--active' : ''}`}
                     onClick={pill.onClick}
                     style={{
                       minHeight: '36px',
@@ -4752,6 +4741,7 @@ const NBAGuessGame = () => {
                     <button
                       key={mode.id}
                       type="button"
+                      className={`nm-pill nm-pill--sub${mode.active ? ' nm-pill--active' : ''}`}
                       onClick={() => handleModeChange(mode.id)}
                       style={{
                         minHeight: '34px',
@@ -4806,7 +4796,7 @@ const NBAGuessGame = () => {
                     fontWeight: 800,
                   }}
                 >
-                  {gameMode === 'ballKnowledgeDaily' ? '🗓️ Pick a past Hardcore Daily' : '🗓️ Pick a past day'}
+                  {gameMode === 'ballKnowledgeDaily' ? 'Pick a past Hardcore Daily' : 'Pick a past day'}
                 </button>
                 {selectedDailyIndexOverride != null && (
                   <button
@@ -6340,35 +6330,33 @@ const NBAGuessGame = () => {
                 </div>
               </div>
 
-              <p style={{ color: '#9ca3af', fontSize: '0.95rem', marginBottom: '12px', lineHeight: 1.5 }}>
-                If you like NBA Mantle, try this other hoops project.
-              </p>
-              <a
-                href="https://nba-budget-ball.vercel.app/"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '12px 20px',
-                  borderRadius: '10px',
-                  backgroundColor: '#22c55e',
-                  color: 'white',
-                  fontWeight: 'bold',
-                  textDecoration: 'none',
-                  fontSize: '1rem',
-                  transition: 'opacity 0.2s',
-                }}
-                onMouseOver={(e) => { e.currentTarget.style.opacity = '0.9'; }}
-                onMouseOut={(e) => { e.currentTarget.style.opacity = '1'; }}
-              >
-                <span>🏀</span>
-                NBA Budget Ball – Build a champion on a budget
-              </a>
-              <p style={{ color: '#64748b', fontSize: '0.85rem', marginTop: '10px', marginBottom: 0 }}>
-                Salary cap roster builder and season sim · React, Supabase, Vercel
-              </p>
+              <div className="nm-more-games">
+                <div className="nm-more-games__kicker">More games</div>
+                <a
+                  className="nm-more-games__card nm-more-games__card--featured"
+                  href="https://playstartingfive.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span className="nm-more-games__title">
+                    Starting <span className="nm-more-games__accent">Five</span>
+                  </span>
+                  <span className="nm-more-games__desc">
+                    Build a five from any NBA season since 1946-47. Daily puzzle, ranked, head to head and online tournaments with friends.
+                  </span>
+                  <span className="nm-more-games__cta">Play Starting Five →</span>
+                </a>
+                <a
+                  className="nm-more-games__card"
+                  href="https://nba-budget-ball.vercel.app/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span className="nm-more-games__title">NBA Budget Ball</span>
+                  <span className="nm-more-games__desc">Build a champion on a budget: salary cap roster builder and season sim.</span>
+                  <span className="nm-more-games__cta">Play →</span>
+                </a>
+              </div>
             </div>
           </div>
         )}
@@ -6817,7 +6805,7 @@ const NBAGuessGame = () => {
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
-            }} ref={guessSectionRef} className="nm-guess-card">
+            }} ref={guessSectionRef} className="nm-guess-box">
               <h3 style={{ fontSize: '1.15rem', marginBottom: '8px', color: '#f1f5f9', fontWeight: 800 }}>Guess a player</h3>
 
               {!gameWon && !showAnswer && !dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
@@ -6882,7 +6870,7 @@ const NBAGuessGame = () => {
                   : 'rgba(139, 92, 246, 0.15)';
 
                 return (
-                  <div style={{ padding: '12px', borderRadius: '12px', backgroundColor: accentBg, border: accentBorder }}>
+                  <div className={`nm-end-card nm-end-card--${end.state === 'won' ? 'won' : 'reveal'}`} style={{ padding: '12px', borderRadius: '12px', backgroundColor: accentBg, border: accentBorder }}>
                     <div style={{ textAlign: 'center' }}>
                       <div style={{ fontSize: '1.7rem', marginBottom: '6px' }}>{end.state === 'won' ? '🎉' : '🎯'}</div>
                       <div style={{ marginBottom: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
@@ -7194,6 +7182,7 @@ const NBAGuessGame = () => {
                   </div>
                   
                   <button
+                    className="nm-submit"
                     onClick={makeGuess}
                     disabled={loading || !guess.trim() || ((gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') && !targetPlayer)}
                     style={{
@@ -7238,6 +7227,7 @@ const NBAGuessGame = () => {
               <div className="nm-action-row" style={{ display: 'flex', gap: '12px', marginTop: '16px', width: '100%', maxWidth: '400px', marginLeft: 'auto', marginRight: 'auto' }}>
                 {!dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
                   <button 
+                    className="nm-btn-secondary"
                     onClick={() => setConfirmAction('newGame')}
                     style={{
                       flex: 1,
@@ -7251,12 +7241,13 @@ const NBAGuessGame = () => {
                       fontSize: '16px'
                     }}
                   >
-                    🔄 New Game
+                    New Game
                   </button>
                 )}
                 
                 {!gameWon && !showAnswer && !dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
                   <button 
+                    className="nm-btn-secondary nm-btn-reveal"
                     onClick={() => setConfirmAction('reveal')}
                     style={{
                       flex: 1,
@@ -7270,7 +7261,7 @@ const NBAGuessGame = () => {
                       fontSize: '16px'
                     }}
                   >
-                    👁️ Reveal
+                    Reveal
                   </button>
                 )}
               </div>
@@ -7360,6 +7351,7 @@ const NBAGuessGame = () => {
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
+                      className={`nm-sort${guessHistorySort === 'score' ? ' nm-sort--active' : ''}`}
                       onClick={() => setGuessHistorySort('score')}
                       style={{
                         padding: '8px 12px',
@@ -7378,6 +7370,7 @@ const NBAGuessGame = () => {
                     </button>
                     <button
                       type="button"
+                      className={`nm-sort${guessHistorySort === 'chronological' ? ' nm-sort--active' : ''}`}
                       onClick={() => setGuessHistorySort('chronological')}
                       style={{
                         padding: '8px 12px',

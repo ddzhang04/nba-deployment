@@ -1,0 +1,562 @@
+/*
+ * Modern theme: dark court, gold accents, condensed display type.
+ * Loaded after NBAGuessGame.css. Many components use inline styles,
+ * so the overrides below need !important.
+ */
+:root {
+  --nm-bg: #16140f;
+  --nm-bg2: #1d1a15;
+  --nm-bg3: #24211b;
+  --nm-bg4: #2c2822;
+  --nm-line: #332f28;
+  --nm-line2: #463f35;
+  --nm-gold: #d4af37;
+  --nm-gold2: #f3cf5e;
+  --nm-text: #f2ead8;
+  --nm-text2: #d9d1bf;
+  --nm-muted: #9a9282;
+  --nm-display: 'Oswald', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  --nm-body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+}
+
+html,
+body {
+  background-color: var(--nm-bg) !important;
+}
+
+.nm-root {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 64px),
+    radial-gradient(1100px 600px at 50% -10%, rgba(212, 175, 55, 0.07), transparent 60%),
+    var(--nm-bg) !important;
+  color: var(--nm-text) !important;
+  font-family: var(--nm-body) !important;
+}
+
+/* ---------- Panels ---------- */
+.nm-root .game-header,
+.nm-root .nm-guess-box,
+.nm-root .guess-history-aside {
+  background: var(--nm-bg2) !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.nm-root .game-header {
+  border-top: 2px solid var(--nm-gold) !important;
+}
+
+/* ---------- Wordmark ---------- */
+.nm-root .game-header__title-row > span {
+  display: none;
+}
+
+.nm-wordmark {
+  margin: 0;
+  font-family: var(--nm-display);
+  font-weight: 700;
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nm-text);
+}
+
+.nm-wordmark__accent {
+  color: var(--nm-gold);
+}
+
+.nm-root .game-header__intro p,
+.nm-root .game-header__season-note {
+  color: var(--nm-text2) !important;
+  font-weight: 500 !important;
+}
+
+.nm-root .game-header__season-note {
+  color: var(--nm-muted) !important;
+  font-family: var(--nm-display);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem !important;
+}
+
+.nm-root .game-header__season-note strong {
+  color: var(--nm-text2);
+}
+
+.nm-root .game-header__version > span {
+  border-color: var(--nm-line2) !important;
+  color: var(--nm-muted) !important;
+  background: transparent !important;
+  border-radius: 2px !important;
+  font-family: var(--nm-display);
+  letter-spacing: 0.1em;
+  font-weight: 500 !important;
+}
+
+/* ---------- Header buttons ---------- */
+.nm-root .header-buttons button,
+.nm-root .game-header__past-row button {
+  background: var(--nm-bg3) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text2) !important;
+  font-family: var(--nm-display) !important;
+  font-weight: 500 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  box-shadow: none !important;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.nm-root .header-buttons button:hover,
+.nm-root .game-header__past-row button:hover {
+  border-color: var(--nm-gold) !important;
+  color: var(--nm-text) !important;
+}
+
+.nm-root .nm-header-account-btn {
+  border-color: var(--nm-gold) !important;
+  color: var(--nm-gold2) !important;
+}
+
+/* ---------- Mode pills ---------- */
+.nm-root .game-header__mode-shell {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 2px !important;
+}
+
+.nm-root .nm-pill {
+  background: transparent !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 2px !important;
+  color: var(--nm-muted) !important;
+  font-family: var(--nm-display) !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.nm-root .nm-pill:hover {
+  color: var(--nm-text) !important;
+  border-color: var(--nm-line2) !important;
+}
+
+.nm-root .nm-pill--active,
+.nm-root .nm-pill--active:hover {
+  background: rgba(212, 175, 55, 0.12) !important;
+  border-color: var(--nm-gold) !important;
+  color: var(--nm-gold2) !important;
+}
+
+/* ---------- Status chips ---------- */
+.nm-root .game-header__status > span {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 2px;
+  color: var(--nm-text2) !important;
+  font-family: var(--nm-display);
+  font-weight: 500 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.85rem !important;
+}
+
+.nm-root .game-header__status > span:first-child {
+  color: var(--nm-gold2) !important;
+  border-color: var(--nm-gold-dim, #7d6620) !important;
+}
+
+.nm-root .game-header__meta {
+  color: var(--nm-muted) !important;
+}
+
+/* ---------- Guess box ---------- */
+.nm-root .nm-guess-box h3 {
+  font-family: var(--nm-display);
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 1.3rem !important;
+  color: var(--nm-text) !important;
+}
+
+.nm-root .nm-ceiling-hint,
+.nm-root .nm-ceiling-hint__line {
+  color: var(--nm-muted) !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+.nm-root .nm-ceiling-hint__value {
+  color: var(--nm-gold2) !important;
+}
+
+.nm-root #player-guess-input {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text) !important;
+  font-family: var(--nm-body) !important;
+  font-size: 17px !important;
+  box-shadow: none !important;
+}
+
+.nm-root #player-guess-input::placeholder {
+  color: var(--nm-muted);
+}
+
+.nm-root #player-guess-input:focus {
+  outline: none !important;
+  border-color: var(--nm-gold) !important;
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18) !important;
+}
+
+.nm-root #player-suggestions,
+.nm-root [role='listbox'] {
+  background: var(--nm-bg2) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+}
+
+.nm-root [role='listbox'] [role='option'] {
+  border-bottom-color: var(--nm-line) !important;
+}
+
+.nm-root [role='listbox'] [role='option'][aria-selected='true'] {
+  background: var(--nm-bg4) !important;
+}
+
+.nm-root .nm-submit {
+  background: var(--nm-gold) !important;
+  color: #1a170f !important;
+  border: 1px solid var(--nm-gold2) !important;
+  border-radius: 2px !important;
+  font-family: var(--nm-display) !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  transition: background 0.15s ease, filter 0.15s ease;
+}
+
+.nm-root .nm-submit:hover:not(:disabled) {
+  background: var(--nm-gold2) !important;
+}
+
+.nm-root .nm-submit:disabled {
+  background: var(--nm-bg4) !important;
+  border-color: var(--nm-line2) !important;
+  color: var(--nm-muted) !important;
+}
+
+.nm-root .nm-btn-secondary {
+  background: transparent !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text2) !important;
+  font-family: var(--nm-display) !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 15px !important;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.nm-root .nm-btn-secondary:hover {
+  border-color: var(--nm-gold) !important;
+  color: var(--nm-text) !important;
+}
+
+.nm-root .nm-btn-reveal:hover {
+  border-color: #d0605c !important;
+  color: #f0a29f !important;
+}
+
+/* ---------- Guess history ---------- */
+.nm-root .guess-history-aside h3 {
+  font-family: var(--nm-display);
+  color: var(--nm-text) !important;
+  letter-spacing: 0.12em !important;
+  font-weight: 600 !important;
+}
+
+.nm-root .nm-sort {
+  background: transparent !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 2px !important;
+  color: var(--nm-muted) !important;
+  font-family: var(--nm-display) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500 !important;
+}
+
+.nm-root .nm-sort--active {
+  border-color: var(--nm-gold) !important;
+  color: var(--nm-gold2) !important;
+  background: rgba(212, 175, 55, 0.1) !important;
+}
+
+.nm-root .nm-guess-history-scroll .nm-guess-card {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line) !important;
+  border-radius: 2px !important;
+}
+
+.nm-root .nm-guess-history-scroll .nm-guess-card:hover {
+  border-color: var(--nm-line2) !important;
+  box-shadow: none;
+}
+
+.nm-root .nm-guess-history-scroll .nm-guess-card h4 {
+  font-family: var(--nm-display);
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nm-text) !important;
+}
+
+.nm-root .nm-guess-history-scroll .nm-guess-card div[style*='999px'] {
+  border-radius: 2px !important;
+  background: var(--nm-bg3) !important;
+  border-color: var(--nm-line) !important;
+  color: var(--nm-text2) !important;
+}
+
+.nm-root .nm-guess-history-scroll .nm-guess-card div[style*='999px'] > span:last-child {
+  color: var(--nm-gold2) !important;
+}
+
+.nm-root .nm-guess-history-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.nm-root .nm-guess-history-scroll::-webkit-scrollbar-thumb {
+  background: var(--nm-line2);
+  border-radius: 0;
+}
+
+/* No emoji icons on controls (clean type-only buttons) */
+.nm-root .header-buttons__tools > button > span:first-child:not(:only-child),
+.nm-root .nm-pill > span:first-child:not(:only-child),
+.nm-root .nm-header-account-btn:not(.nm-header-account-btn--signed-in) .nm-header-account-btn__icon {
+  display: none;
+}
+
+/* ---------- Popups (all full-screen overlays share inline position: fixed; inset: 0) ---------- */
+div[style*='position: fixed'][style*='inset: 0'] {
+  background-color: rgba(8, 7, 5, 0.84) !important;
+}
+
+div[style*='position: fixed'][style*='inset: 0'] > div,
+.nm-lb-modal,
+.nm-account-modal {
+  background: var(--nm-bg2) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-top: 2px solid var(--nm-gold) !important;
+  border-radius: 4px !important;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6) !important;
+  color: var(--nm-text) !important;
+}
+
+div[style*='position: fixed'][style*='inset: 0'] h2,
+.nm-lb-modal__title,
+.nm-account-modal__title {
+  font-family: var(--nm-display) !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--nm-text) !important;
+}
+
+div[style*='position: fixed'][style*='inset: 0'] h3,
+div[style*='position: fixed'][style*='inset: 0'] h4 {
+  font-family: var(--nm-display) !important;
+  letter-spacing: 0.05em;
+}
+
+/* Inner cards: navy/slate surfaces become the warm dark surface */
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgba(15, 23, 42'],
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgba(15,23,42'],
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgba(30, 41, 59'],
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgb(30, 41, 59)'],
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='rgb(15, 23, 42)'],
+div[style*='position: fixed'][style*='inset: 0'] > div div[style*='linear-gradient'] {
+  background: var(--nm-bg3) !important;
+  border-color: var(--nm-line) !important;
+  border-radius: 2px !important;
+}
+
+/* Primary blue buttons in popups become gold */
+div[style*='position: fixed'][style*='inset: 0'] button[style*='rgb(59, 130, 246)'],
+div[style*='position: fixed'][style*='inset: 0'] button[style*='#3b82f6'] {
+  background: var(--nm-gold) !important;
+  color: #1a170f !important;
+  border: 1px solid var(--nm-gold2) !important;
+  border-radius: 2px !important;
+  font-family: var(--nm-display) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+div[style*='position: fixed'][style*='inset: 0'] button {
+  border-radius: 2px !important;
+}
+
+/* Sign-in popup fields and buttons */
+.nm-account-modal__input {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text) !important;
+}
+
+.nm-account-modal__input:focus {
+  border-color: var(--nm-gold) !important;
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18) !important;
+}
+
+.nm-account-modal__row button[type='submit'],
+.nm-account-modal button[style*='rgb(34, 197, 94)'],
+.nm-account-modal button[style*='#22c55e'] {
+  background: var(--nm-gold) !important;
+  color: #1a170f !important;
+  border: 1px solid var(--nm-gold2) !important;
+}
+
+.nm-account-modal__link-btn,
+.nm-account-modal a {
+  color: var(--nm-gold2) !important;
+}
+
+.nm-account-modal__divider {
+  background: var(--nm-line) !important;
+  border-color: var(--nm-line) !important;
+}
+
+/* ---------- End-of-game card ---------- */
+.nm-root .nm-end-card {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-top: 2px solid var(--nm-gold) !important;
+  border-radius: 2px !important;
+}
+
+.nm-root .nm-end-card--won {
+  border-top-color: #5fbf7a !important;
+}
+
+.nm-root .nm-end-card strong {
+  color: var(--nm-gold2);
+  font-family: var(--nm-display);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nm-root .nm-end-card div[style*='rgba(15'],
+.nm-root .nm-end-card div[style*='rgba(30'] {
+  background: var(--nm-bg3) !important;
+  border-color: var(--nm-line) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text2) !important;
+}
+
+.nm-root .nm-end-card button {
+  border-radius: 2px !important;
+  font-family: var(--nm-display) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600 !important;
+}
+
+.nm-root .nm-postgame-view-toggle {
+  background: transparent !important;
+  border: 1px solid var(--nm-gold) !important;
+  border-radius: 2px !important;
+  color: var(--nm-gold2) !important;
+  font-family: var(--nm-display) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+.nm-root .nm-postgame-view-toggle:hover {
+  background: rgba(212, 175, 55, 0.1) !important;
+}
+
+/* ---------- More games (in More / About) ---------- */
+.nm-more-games {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.nm-more-games__kicker {
+  font-family: var(--nm-display);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--nm-gold);
+}
+
+.nm-more-games__card {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--nm-bg3);
+  border: 1px solid var(--nm-line2);
+  border-radius: 2px;
+  color: var(--nm-text2);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.nm-more-games__card:hover {
+  border-color: var(--nm-gold);
+  background: var(--nm-bg4);
+}
+
+.nm-more-games__card--featured {
+  border-color: var(--nm-gold);
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.1), rgba(212, 175, 55, 0.02)), var(--nm-bg3);
+}
+
+.nm-more-games__title {
+  font-family: var(--nm-display);
+  font-weight: 700;
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nm-text);
+}
+
+.nm-more-games__accent {
+  color: var(--nm-gold);
+}
+
+.nm-more-games__desc {
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.nm-more-games__cta {
+  margin-top: 4px;
+  font-family: var(--nm-display);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--nm-gold2);
+}
+
+/* Instagram link + creator card in About */
+div[style*='position: fixed'][style*='inset: 0'] a[href*='instagram'] {
+  background: var(--nm-bg) !important;
+  border: 1px solid var(--nm-line2) !important;
+  border-radius: 2px !important;
+  color: var(--nm-text) !important;
+}
