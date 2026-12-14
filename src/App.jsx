@@ -4848,7 +4848,7 @@ const NBAGuessGame = () => {
                 <span style={{ color: '#fbbf24', fontWeight: 800 }}>⚡ Attempt #{guessCount}</span>
               )}
               {!gameWon && !showAnswer && (
-                <span style={{ color: '#94a3b8', fontWeight: 700 }}>Mystery Player: ???</span>
+                <span className="nm-status-mystery" style={{ color: '#94a3b8', fontWeight: 700 }}>Mystery Player: ???</span>
               )}
               {(gameWon || showAnswer) && (
                 <span style={{ color: '#10b981', fontWeight: 800 }}>Answer: {targetPlayer}</span>
@@ -6817,7 +6817,7 @@ const NBAGuessGame = () => {
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
-            }} ref={guessSectionRef}>
+            }} ref={guessSectionRef} className="nm-guess-card">
               <h3 style={{ fontSize: '1.15rem', marginBottom: '8px', color: '#f1f5f9', fontWeight: 800 }}>Guess a player</h3>
 
               {!gameWon && !showAnswer && !dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (

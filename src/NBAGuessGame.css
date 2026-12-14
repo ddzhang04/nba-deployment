@@ -1689,3 +1689,85 @@ html,
 body {
   background-color: #2b170a;
 }
+
+/* Status line as compact chips */
+.game-header__status > span {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+  .game-header__status {
+    gap: 6px !important;
+  }
+
+  .game-header__status > span {
+    padding: 4px 9px;
+    font-size: 0.82rem !important;
+  }
+}
+
+/* Desktop: shorter header, version badge tucked in the corner, equal-height panels */
+@media (min-width: 769px) {
+  .game-header {
+    padding: 14px 20px 12px !important;
+  }
+
+  .game-header__version {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    margin: 0 !important;
+  }
+
+  .game-header__title-row {
+    margin-bottom: 2px !important;
+  }
+
+  .game-header__intro {
+    margin-bottom: 8px !important;
+  }
+
+  .game-header__mode {
+    margin-bottom: 4px !important;
+  }
+
+  .game-header__past-row {
+    margin-top: 6px !important;
+  }
+
+  .game-header__past-row button {
+    padding: 6px 14px !important;
+    font-size: 12px !important;
+  }
+
+  .game-header__status {
+    margin-top: 8px !important;
+    gap: 10px !important;
+    font-size: 0.95rem !important;
+  }
+}
+
+@media (min-width: 1100px) {
+  /* The guess box sets the row height; the history panel matches it and scrolls inside */
+  .main-layout.main-layout--with-history .guess-history-aside {
+    align-self: stretch;
+    contain: size;
+    max-height: none;
+    min-height: 420px;
+    position: relative;
+    top: 0;
+  }
+}
+
+/* Phones: the status chips fit on one line without the "???" placeholder */
+@media (max-width: 480px) {
+  .game-header__status > .nm-status-mystery {
+    display: none;
+  }
+}
