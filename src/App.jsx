@@ -5,8 +5,7 @@ import './theme-modern.css';
 import { isAllStarPlayerName, normalizePlayerName } from './data/allStarPlayers';
 import { DAILY_PLAYERS, getISODateForDailyIndexFromEpoch, getDailyPuzzleDayIndex } from './data/dailyPlayers';
 import { BALL_KNOWLEDGE_DAILY_PLAYERS } from './data/ballKnowledgeDailyPlayers';
-import { supabase } from './lib/supabaseClient';
-import { guessCountFromMantleCompletionEntry, pickBetterMantleCompletionEntry } from './lib/mantleMerge';
+import { guessCountFromMantleCompletionEntry } from './lib/mantleMerge';
 
 /** Bump to wipe versioned localStorage keys (daily progress, caches, etc.). */
 const STORAGE_RESET_VERSION = 'v18';
@@ -40,95 +39,6 @@ const parseStoredCompletionMap = (raw) => {
   } catch {
     return {};
   }
-};
-
-/** True when this load was triggered by a full browser refresh (not OAuth return / in-app navigation). */
-const isPageReload = () => {
-  try {
-    const nav = performance.getEntriesByType?.('navigation')?.[0];
-    if (nav && nav.type === 'reload') return true;
-  } catch {}
-  try {
-    if (performance.navigation?.type === 1) return true; // TYPE_RELOAD
-  } catch {}
-  return false;
-};
-
-/** Set before OAuth redirect so a reload-style return doesn’t wipe `IN_PROGRESS_DRAFT_KEY` in the guest effect. */
-const OAUTH_RETURN_EXPECTED_KEY = 'nba-mantle-oauth-return-expected';
-
-/** Gmail / @googlemail.com must use Google OAuth — not email+password or recovery-by-email flows. */
-const GMAIL_USE_GOOGLE_ONLY_MSG =
-  'Gmail addresses cannot use email and password on this site. Use “Continue with Google” below.';
-
-const isLikelyGmailAddress = (emailRaw) => {
-  const email = String(emailRaw || '').trim().toLowerCase();
-  return email.endsWith('@gmail.com') || email.endsWith('@googlemail.com');
-};
-
-/** Canonical mode key for mantle_runs (daily | hardcore). */
-const normalizeMantleRunMode = (rawMode) => {
-  const m = String(rawMode || '').trim();
-  if (m === 'hardcore' || m === 'ballKnowledgeDaily' || m === 'ball_knowledge_daily' || m === 'hardcore_daily') {
-    return 'hardcore';
-  }
-  return 'daily';
-};
-
-/** True for account-scoped mantle rows (not device-anon guest). */
-const isCanonicalMantleUserRow = (row) => {
-  const uid = row?.user_id;
-  if (uid != null && String(uid).trim() !== '') return true;
-  const aid = String(row?.anon_id ?? '').trim();
-  return aid.startsWith('user:');
-};
-
-/** Return URL Supabase may send in the password-reset email (must be allowlisted in Supabase Auth). */
-const getRedirectToWithSid = (baseRedirectTo) => {
-  try {
-    if (typeof window === 'undefined') return baseRedirectTo;
-    if (typeof baseRedirectTo !== 'string') return baseRedirectTo;
-
-    const trimmed = baseRedirectTo.trim();
-    if (!trimmed) return baseRedirectTo;
-
-    // Normalize to avoid "almost identical" redirect URLs.
-    const normalized = trimmed.endsWith('/') && trimmed.length > 1 ? trimmed.slice(0, -1) : trimmed;
-
-    // Prefer anon id already present in current URL (if any), otherwise use the current device's local anon id.
-    let sid = '';
-    try {
-      const qs = new URLSearchParams(window.location.search);
-      sid = qs.get('sid') || '';
-    } catch {}
-    if (!sid) {
-      try {
-        sid = localStorage.getItem(mantleStorageKey('nba-mantle-analytics-id')) || '';
-      } catch {}
-    }
-
-    if (!sid) return normalized;
-
-    const url = new URL(normalized, window.location.origin);
-    url.searchParams.set('sid', sid);
-    return url.toString();
-  } catch {
-    return baseRedirectTo;
-  }
-};
-
-const getPasswordRecoveryRedirectTo = () => {
-  const fromEnv = import.meta.env.VITE_SUPABASE_PASSWORD_REDIRECT_TO || import.meta.env.VITE_SUPABASE_OAUTH_REDIRECT_TO;
-  if (typeof fromEnv === 'string') {
-    const trimmed = fromEnv.trim();
-    if (trimmed) return trimmed.endsWith('/') && trimmed.length > 1 ? trimmed.slice(0, -1) : trimmed;
-  }
-  if (typeof window === 'undefined') return undefined;
-  const { origin, pathname } = window.location;
-  const path = pathname.split('?')[0].split('#')[0] || '/';
-  if (path === '/' || path === '') return origin.endsWith('/') ? origin.slice(0, -1) : origin;
-  const base = `${origin}${path}`;
-  return getRedirectToWithSid(base);
 };
 
 const parseCompletionMapFromStorageRaw = (raw) => {
@@ -258,12 +168,6 @@ const getUnlockedStreakRewardTiers = (streak) => {
   return STREAK_REWARD_TIERS.filter((tier) => s >= tier.streak).reverse();
 };
 
-const toFriendCode = (userId) => {
-  const raw = String(userId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!raw) return '';
-  return `NBM-${raw.slice(0, 10)}`;
-};
-
 const buildSparklinePoints = (scores, width = 220, height = 64, padding = 6) => {
   const values = Array.isArray(scores) ? scores.filter((n) => Number.isFinite(Number(n))).map(Number) : [];
   if (values.length === 0) return '';
@@ -282,7 +186,7 @@ const buildSparklinePoints = (scores, width = 220, height = 64, padding = 6) => 
     .join(' ');
 };
 
-const computePostGameInsights = ({ history, guesses, globalAverage, percentileVsAverage = null }) => {
+const computePostGameInsights = ({ history }) => {
   const rows = Array.isArray(history) ? history : [];
   const scores = rows
     .map((g) => Number(g?.score))
@@ -300,13 +204,6 @@ const computePostGameInsights = ({ history, guesses, globalAverage, percentileVs
       bestLeapAt = i + 1;
     }
   }
-  const avg = Number(globalAverage);
-  const g = Number(guesses);
-  let percentile = Number.isFinite(Number(percentileVsAverage)) ? Number(percentileVsAverage) : null;
-  if (percentile == null && Number.isFinite(avg) && avg > 0 && Number.isFinite(g) && g > 0) {
-    const ratio = g / avg;
-    percentile = Math.max(1, Math.min(99, Math.round(50 + (1 - ratio) * 35)));
-  }
   return {
     scores,
     sparklinePoints: buildSparklinePoints(scores),
@@ -315,7 +212,6 @@ const computePostGameInsights = ({ history, guesses, globalAverage, percentileVs
     trendDelta: end - start,
     bestLeap,
     bestLeapAt,
-    percentileVsAverage: percentile,
   };
 };
 
@@ -339,13 +235,6 @@ const NBAGuessGame = () => {
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showSecondaryPanel, setShowSecondaryPanel] = useState(false);
-  const [showLeaderboards, setShowLeaderboards] = useState(false);
-  const [leaderboardMode, setLeaderboardMode] = useState('daily'); // 'daily' | 'hardcore'
-  const [leaderboardData, setLeaderboardData] = useState(null);
-  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
-  const [leaderboardError, setLeaderboardError] = useState('');
-  const [friendCodes, setFriendCodes] = useState([]);
-  const [friendCodeInput, setFriendCodeInput] = useState('');
   const [showMoreGames, setShowMoreGames] = useState(false);
   const [showCopyToast, setShowCopyToast] = useState(false);
   const [playerImagesMap, setPlayerImagesMap] = useState({}); // normalized key -> { id, imageUrl }
@@ -356,11 +245,10 @@ const NBAGuessGame = () => {
   const [confirmAction, setConfirmAction] = useState(null); // 'reveal' | 'newGame' | null
 
   const key = mantleStorageKey;
-  // Completion keys — synced with React state and merged with cloud when signed in.
+  // Completion keys — synced with React state and saved on this device.
   const DAILY_COMPLETIONS_KEY = key('nba-mantle-daily-completions');
   const BALL_KNOWLEDGE_DAILY_KEY = key('nba-mantle-ball-knowledge-daily');
   const IN_PROGRESS_DRAFT_KEY = key('nba-mantle-daily-hardcore-in-progress');
-  const FRIEND_CODES_KEY = key('nba-mantle-friend-codes-v1');
 
   const bestPrevRef = useRef(null);
   /** Skip one `activeDailyIndex` sync reset (used when restoring a saved in-progress draft that changes the selected day). */
@@ -399,161 +287,15 @@ const NBAGuessGame = () => {
       return true;
     }
   });
-  const [postWinGlobalDailyAverage, setPostWinGlobalDailyAverage] = useState(null); // { avg, wins } | null
-  const [postWinGlobalDailyAverageLoading, setPostWinGlobalDailyAverageLoading] = useState(false);
-  const [postWinGuessPercentile, setPostWinGuessPercentile] = useState(null);
-  const postWinGlobalAvgReqIdRef = useRef(0);
-  const postWinGlobalAvgInFlightRef = useRef(false);
-  const globalDailyAvgInFlightRef = useRef(new Map()); // cacheKey -> Promise<value|null>
-  const [supabaseDebug, setSupabaseDebug] = useState({ lastSubmitOk: null, lastError: '' });
   const [backendWarming, setBackendWarming] = useState(false);
   const backendWarmPromiseRef = useRef(null);
   const backendLastWarmTsRef = useRef(0);
   const [shakeInput, setShakeInput] = useState(false);
   const [pulseGuessName, setPulseGuessName] = useState(null);
   const [confettiBurstId, setConfettiBurstId] = useState(null);
-  const [showAccountModal, setShowAccountModal] = useState(false);
   const [guessHistorySort, setGuessHistorySort] = useState('score'); // 'score' | 'chronological'
   const [postGameRightPanelView, setPostGameRightPanelView] = useState('guesses'); // 'guesses' | 'top5'
   const [restoringTop5, setRestoringTop5] = useState(false);
-  const [identityInitialized, setIdentityInitialized] = useState(false);
-  const [anonId, setAnonId] = useState('');
-  const anonIdFallbackRef = useRef(null);
-  const sessionAnonIdRef = useRef('');
-  // (leaderboard/profile modal removed)
-  const [authSession, setAuthSession] = useState(null);
-  /** True only while the first `getSession()` runs on app load. */
-  const [authLoading, setAuthLoading] = useState(false);
-  /** Which email-auth action is in flight (keeps form visible; null = idle). */
-  const [emailAuthAction, setEmailAuthAction] = useState(null); // 'signin' | 'signup' | 'google' | 'resend' | 'reset' | null
-  const [authError, setAuthError] = useState('');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [accountSaving, setAccountSaving] = useState(false);
-  const accountSyncHardTimeoutRef = useRef({ key: '', timer: null });
-  const accountSavingStartedAtRef = useRef(0);
-  /** Used to prevent a race: hydrate-from-cloud can run before anon_links upsert finishes on mobile. */
-  const [anonLinksLinkedForDevice, setAnonLinksLinkedForDevice] = useState(false);
-  useEffect(() => {
-    // Component unmount safety: clear any pending unblock timer.
-    return () => {
-      try {
-        if (accountSyncHardTimeoutRef.current?.timer) clearTimeout(accountSyncHardTimeoutRef.current.timer);
-      } catch {}
-    };
-  }, []);
-
-  // Watchdog: if something goes wrong and `accountSaving` never clears, force it.
-  useEffect(() => {
-    const id = setInterval(() => {
-      if (!accountSaving) return;
-      const startedAt = accountSavingStartedAtRef.current;
-      if (!startedAt) return;
-      const elapsed = Date.now() - startedAt;
-      if (elapsed > 10000) {
-        try {
-          setAccountSaving(false);
-          setAnonLinksLinkedForDevice(true);
-          setAccountDisplayName((d) => (d ? d : ''));
-          setAccountAvatarUrl((v) => v || '');
-          setAccountIsVerified(false);
-        } catch {}
-      }
-    }, 650);
-    return () => clearInterval(id);
-  }, [accountSaving]);
-  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
-  const [newRecoveryPassword, setNewRecoveryPassword] = useState('');
-  const [newRecoveryPassword2, setNewRecoveryPassword2] = useState('');
-  const [recoveryBusy, setRecoveryBusy] = useState(false);
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [accountDisplayName, setAccountDisplayName] = useState('');
-  const [accountAvatarUrl, setAccountAvatarUrl] = useState('');
-  const [accountIsVerified, setAccountIsVerified] = useState(false);
-  const [authNotice, setAuthNotice] = useState('');
-  const safeAccountDisplayName = typeof accountDisplayName === 'string' ? accountDisplayName : '';
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(FRIEND_CODES_KEY);
-      const parsed = JSON.parse(raw || '[]');
-      if (!Array.isArray(parsed)) {
-        setFriendCodes([]);
-        return;
-      }
-      const normalized = Array.from(
-        new Set(
-          parsed
-            .map((c) => String(c || '').trim().toUpperCase())
-            .filter((c) => /^NBM-[A-Z0-9]{4,10}$/.test(c))
-        )
-      );
-      setFriendCodes(normalized);
-    } catch {
-      setFriendCodes([]);
-    }
-  }, [FRIEND_CODES_KEY]);
-
-  const persistFriendCodes = useCallback((codes) => {
-    const normalized = Array.from(
-      new Set(
-        (Array.isArray(codes) ? codes : [])
-          .map((c) => String(c || '').trim().toUpperCase())
-          .filter((c) => /^NBM-[A-Z0-9]{4,10}$/.test(c))
-      )
-    );
-    setFriendCodes(normalized);
-    try {
-      localStorage.setItem(FRIEND_CODES_KEY, JSON.stringify(normalized));
-    } catch {}
-  }, [FRIEND_CODES_KEY]);
-  const [mantleRunsDetailsSupported, setMantleRunsDetailsSupported] = useState(null); // null | boolean
-  const accountBackfillMarkerRef = useRef('');
-  const accountBackfillInFlightRef = useRef(false);
-  /** Signed-in only: `(daily|hardcore):number` keys that already exist in cloud for this account (incl. linked guest rows). */
-  const accountMantleSlotKeysRef = useRef(new Set());
-  const accountDetailsSyncMarkerRef = useRef('');
-  const cloudHydrateInFlightRef = useRef(false);
-  const cloudHydrateLastTsRef = useRef(0);
-  /** idle | saving | saved — drives Save name button + inline confirmation */
-  const [profileSaveUi, setProfileSaveUi] = useState('idle');
-  const [accountActivityToast, setAccountActivityToast] = useState(null); // { variant, message } | null
-  const accountActivityToastTimerRef = useRef(null);
-  /** Only close account modal on backdrop click if pointer down started on the backdrop (avoids closing when text selection ends outside the modal). */
-  const accountModalBackdropPointerDownRef = useRef(false);
-  const leaderboardBackdropPointerDownRef = useRef(false);
-  /** Synced every render after Daily/Hardcore fields exist — call before OAuth/email sign-in so LS has latest guesses. */
-  const flushInProgressDraftNowRef = useRef(() => {});
-
-  const showAccountActivityToast = useCallback((message, variant = 'success') => {
-    setAccountActivityToast({ message, variant });
-    if (accountActivityToastTimerRef.current) clearTimeout(accountActivityToastTimerRef.current);
-    accountActivityToastTimerRef.current = setTimeout(() => {
-      setAccountActivityToast(null);
-      accountActivityToastTimerRef.current = null;
-    }, 3800);
-  }, []);
-
-  useEffect(() => {
-    setProfileSaveUi('idle');
-  }, [authSession?.user?.id]);
-
-  // Detect whether mantle_runs supports storing details like guess_history/top5.
-  useEffect(() => {
-    if (!supabase) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { error } = await supabase.from('mantle_runs').select('guess_history,top5').limit(1);
-        if (cancelled) return;
-        setMantleRunsDetailsSupported(!error);
-      } catch {
-        if (!cancelled) setMantleRunsDetailsSupported(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Same-origin /api: scoring, player lists and daily guess/reveal/ceiling all run in this
   // app's own serverless functions (daily answers stay off the client).
@@ -611,187 +353,6 @@ const NBAGuessGame = () => {
     }
     throw lastErr || new Error('Request failed');
   };
-  const leaderboardLoadInFlightRef = useRef(false);
-  const loadLeaderboards = useCallback(async (modeInput, { force = false } = {}) => {
-    const mode = modeInput === 'hardcore' ? 'hardcore' : 'daily';
-    if (!force && leaderboardLoadInFlightRef.current) return;
-    leaderboardLoadInFlightRef.current = true;
-    setLeaderboardLoading(true);
-    setLeaderboardError('');
-    try {
-      if (!supabase) throw new Error('Supabase is not configured');
-      const limit = 20;
-      const todayDailyNumber = getDailyPuzzleDayIndex(new Date(), -1) + 1;
-      // Include every daily from #1 through today so past dailies (e.g. #1 after many days)
-      // still count toward totals. Cap the window at `today` to avoid future-dated junk.
-      const firstDailyNumber = 1;
-
-      const { data: rows, error: rpcErr } = await supabase.rpc('get_leaderboard_snapshot', {
-        p_mode: mode,
-        p_first_daily: firstDailyNumber,
-        p_last_daily: todayDailyNumber,
-      });
-      if (rpcErr) throw rpcErr;
-
-      const entries = (Array.isArray(rows) ? rows : [])
-        .map((r) => {
-          const uidRaw = r?.user_id;
-          const userId = uidRaw != null ? String(uidRaw).trim() : '';
-          const user =
-            String(r?.display_name || '').trim() ||
-            (userId ? `Player ${userId.replace(/-/g, '').slice(0, 8)}` : '');
-          if (!userId || !user) return null;
-          const completions = Number(r?.completions) || 0;
-          const wins = Number(r?.wins) || 0;
-          const totalGuessesWins = Number(r?.total_guesses) || 0;
-          const totalGuessesAll = Number(r?.total_guesses_all) || totalGuessesWins;
-          return {
-            userId,
-            user,
-            friendCode: toFriendCode(userId),
-            completions,
-            wins,
-            totalGuessesWins,
-            totalGuessesAll,
-            currentStreak: Number(r?.current_live_streak) || 0,
-            maxStreak: Number(r?.max_live_streak) || 0,
-          };
-        })
-        .filter(Boolean);
-
-      // One signed-in person can have multiple historical anon_ids.
-      // Collapse by account so leaderboards show one row per real user.
-      const byUser = new Map();
-      for (const e of entries) {
-        const key = e.userId || e.user.toLowerCase();
-        const prev = byUser.get(key);
-        if (!prev) {
-          byUser.set(key, { ...e });
-          continue;
-        }
-        prev.completions += e.completions;
-        prev.wins += e.wins;
-        prev.totalGuessesWins += e.totalGuessesWins;
-        prev.totalGuessesAll += e.totalGuessesAll;
-        if (e.maxStreak > prev.maxStreak) prev.maxStreak = e.maxStreak;
-        if (e.currentStreak > prev.currentStreak) prev.currentStreak = e.currentStreak;
-      }
-      const mergedEntries = Array.from(byUser.values()).map((e) => {
-        const wins = Number(e.wins) || 0;
-        const avgGuesses = wins > 0 ? e.totalGuessesWins / wins : null;
-        // Streaks are win-only in SQL; clamp so a reveal-only day (0 wins) never shows a phantom streak.
-        const streakSafe = wins <= 0 ? { currentStreak: 0, maxStreak: 0 } : {};
-        return {
-          ...e,
-          wins,
-          ...streakSafe,
-          avgGuesses: avgGuesses == null ? null : Number(avgGuesses.toFixed(2)),
-        };
-      });
-
-      const viewerId = authSession?.user?.id ? String(authSession.user.id).trim() : '';
-      const viewerIdNorm = viewerId.toLowerCase();
-      const viewerLabel =
-        (safeAccountDisplayName || '').trim() ||
-        (viewerId ? `Player ${viewerId.replace(/-/g, '').slice(0, 8)}` : '');
-      const viewerRowFromRpc = viewerIdNorm
-        ? mergedEntries.find((e) => String(e.userId).toLowerCase() === viewerIdNorm)
-        : null;
-      const viewerRowFallback =
-        viewerId && viewerLabel
-          ? {
-              userId: viewerId,
-              user: viewerLabel,
-              completions: 0,
-              wins: 0,
-              totalGuessesWins: 0,
-              totalGuessesAll: 0,
-              currentStreak: 0,
-              maxStreak: 0,
-              avgGuesses: null,
-            }
-          : null;
-      const getViewerSnapshot = () => viewerRowFromRpc || viewerRowFallback;
-
-      const pinViewerIfMissing = (list, shouldIncludeViewer) => {
-        if (!viewerId || !shouldIncludeViewer()) return list;
-        if (list.some((e) => String(e.userId).toLowerCase() === viewerIdNorm)) return list;
-        const snap = getViewerSnapshot();
-        if (!snap) return list;
-        return [...list, { ...snap, viewerPinned: true }];
-      };
-
-      const wins = mergedEntries
-        .filter((e) => e.wins > 0)
-        .sort((a, b) => {
-          if (a.wins !== b.wins) return b.wins - a.wins;
-          const aa = Number.isFinite(a.avgGuesses) ? a.avgGuesses : Infinity;
-          const bb = Number.isFinite(b.avgGuesses) ? b.avgGuesses : Infinity;
-          if (aa !== bb) return aa - bb;
-          return b.maxStreak - a.maxStreak;
-        })
-        .slice(0, limit);
-
-      const streaks = pinViewerIfMissing(
-        mergedEntries
-          .filter((e) => (Number(e.maxStreak) || 0) > 0 || (Number(e.currentStreak) || 0) > 0)
-          .sort((a, b) => {
-            if (a.maxStreak !== b.maxStreak) return b.maxStreak - a.maxStreak;
-            if (a.currentStreak !== b.currentStreak) return b.currentStreak - a.currentStreak;
-            return b.wins - a.wins;
-          })
-          .slice(0, limit),
-        () => {
-          const v = getViewerSnapshot();
-          return !!(v && ((Number(v.maxStreak) || 0) > 0 || (Number(v.currentStreak) || 0) > 0));
-        }
-      );
-
-      const guesses = pinViewerIfMissing(
-        mergedEntries
-          .filter((e) => e.totalGuessesAll > 0)
-          .sort((a, b) => {
-            if (a.totalGuessesAll !== b.totalGuessesAll) return b.totalGuessesAll - a.totalGuessesAll;
-            return b.completions - a.completions;
-          })
-          .slice(0, limit),
-        () => {
-          const v = getViewerSnapshot();
-          return !!(v && v.totalGuessesAll > 0);
-        }
-      );
-
-      const completed = pinViewerIfMissing(
-        mergedEntries
-          .filter((e) => e.completions > 0)
-          .sort((a, b) => {
-            if (a.completions !== b.completions) return b.completions - a.completions;
-            return b.wins - a.wins;
-          })
-          .slice(0, limit),
-        () => {
-          const v = getViewerSnapshot();
-          return !!(v && v.completions > 0);
-        }
-      );
-
-      setLeaderboardData({
-        mode,
-        todayDailyNumber,
-        updatedAt: new Date().toISOString(),
-        entries: mergedEntries,
-        wins,
-        streaks,
-        completed,
-        guesses,
-      });
-    } catch (e) {
-      setLeaderboardError(e?.message || 'Could not load leaderboards');
-    } finally {
-      leaderboardLoadInFlightRef.current = false;
-      setLeaderboardLoading(false);
-    }
-  }, [supabase, authSession?.user?.id, safeAccountDisplayName]);
   const warmBackend = async ({ force = false, background = false } = {}) => {
     const now = Date.now();
     if (!force && now - backendLastWarmTsRef.current < 1000 * 60 * 5) return true;
@@ -819,1029 +380,6 @@ const NBAGuessGame = () => {
     return run;
   };
 
-  const getOrCreateAnalyticsId = () => {
-    try {
-      // New anonymous identity for each page load (no storage persistence).
-      if (sessionAnonIdRef.current) return sessionAnonIdRef.current;
-
-      const id =
-        (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
-          ? globalThis.crypto.randomUUID()
-          : `id_${Math.random().toString(16).slice(2)}_${Date.now().toString(16)}`;
-      sessionAnonIdRef.current = id;
-      return id;
-    } catch {
-      // If storage APIs themselves are blocked, still ensure we return a stable id.
-      if (anonIdFallbackRef.current) return anonIdFallbackRef.current;
-      const id =
-        (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
-          ? globalThis.crypto.randomUUID()
-          : `id_${Math.random().toString(16).slice(2)}_${Date.now().toString(16)}`;
-      anonIdFallbackRef.current = id;
-      return id;
-    }
-  };
-
-  // Generate a fresh anonymous identity on each page load.
-  useEffect(() => {
-    try {
-      const id = getOrCreateAnalyticsId();
-      setAnonId(id);
-    } catch {
-      setAnonId('');
-    } finally {
-      setIdentityInitialized(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Auth: load current session + listen for changes.
-  useEffect(() => {
-    if (!supabase) return;
-    let unsub = null;
-    setAuthLoading(true);
-    // Subscribe first so we don't miss one-time events triggered during getSession().
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      // Avoid "phantom sign-outs" caused by transient null sessions during init/refresh.
-      // Only clear session when Supabase explicitly says it's signed out / deleted.
-      const explicitSignOut = !session && (event === 'SIGNED_OUT' || event === 'USER_DELETED');
-      if (session || explicitSignOut) setAuthSession(session ?? null);
-      if (event === 'PASSWORD_RECOVERY' && session) {
-        setPasswordRecoveryMode(true);
-        setShowAccountModal(true);
-        setAuthError('');
-        setAuthNotice('You opened a password reset link. Choose a new password below.');
-      }
-      // Only clear account-local UI state on an explicit sign-out-like event.
-      // Supabase can emit transient null sessions during init/refresh; clearing here would
-      // incorrectly wipe local history when simply navigating/switching UI modes.
-      const shouldClear =
-        !session && (event === 'SIGNED_OUT' || event === 'USER_DELETED');
-      if (shouldClear) {
-        setAnonLinksLinkedForDevice(false);
-        setPasswordRecoveryMode(false);
-        setNewRecoveryPassword('');
-        setNewRecoveryPassword2('');
-        accountBackfillMarkerRef.current = '';
-        accountBackfillInFlightRef.current = false;
-        try {
-          accountMantleSlotKeysRef.current.clear();
-        } catch {}
-        try { localStorage.removeItem(DAILY_COMPLETIONS_KEY); } catch {}
-        try { localStorage.removeItem(BALL_KNOWLEDGE_DAILY_KEY); } catch {}
-        try { localStorage.removeItem(IN_PROGRESS_DRAFT_KEY); } catch {}
-        setDailyCompletions({});
-        setBallKnowledgeDailyCompletions({});
-        setSelectedDailyDetail(null);
-        setSelectedBallKnowledgeDetail(null);
-        setAccountDisplayName('');
-        setAccountAvatarUrl('');
-        setAccountIsVerified(false);
-        setAuthNotice('');
-        setCloudHydrateTick(0);
-      }
-    });
-    unsub = data?.subscription || null;
-
-    const timeoutMs = 5000;
-    const withTimeout = (promise, label) =>
-      Promise.race([
-        promise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(label)), timeoutMs)),
-      ]);
-
-    withTimeout(supabase.auth.getSession(), 'Supabase getSession timeout')
-      .then(({ data }) => {
-        setAuthSession(data.session ?? null);
-      })
-      .catch((err) => {
-        // Important: do NOT clear auth session on timeout/network errors.
-        // That would look like a random sign-out on mobile.
-        console.warn('Supabase getSession error/timeout:', err?.message || err);
-      })
-      .finally(() => setAuthLoading(false));
-
-    return () => {
-      try {
-        unsub?.unsubscribe?.();
-      } catch {}
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // OAuth: if the user leaves for Google then hits Back (bfcache) or returns to the tab, reset the
-  // "Opening Google…" button — the signInWithOAuth promise may never settle in that path.
-  useEffect(() => {
-    const clearGoogleAuthAction = () => {
-      setEmailAuthAction((a) => (a === 'google' ? null : a));
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') clearGoogleAuthAction();
-    };
-    const onPageShow = () => clearGoogleAuthAction();
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pageshow', onPageShow);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pageshow', onPageShow);
-    };
-  }, []);
-
-  const getDefaultDisplayNameForUser = (user) => {
-    const md = user?.user_metadata || {};
-    return (
-      String(md?.name || md?.full_name || user?.email?.split('@')?.[0] || 'Player').trim() || 'Player'
-    );
-  };
-
-  const getDefaultAvatarForUser = (user) => {
-    const md = user?.user_metadata || {};
-    return String(md?.picture || md?.avatar_url || '').trim();
-  };
-
-  // After login, link this device's anon_id to the user, then load their profile.
-  // Important: do NOT overwrite an existing display_name every login.
-  useEffect(() => {
-    if (!supabase) return;
-    if (!authSession?.user) return;
-    if (!identityInitialized) return;
-    if (!anonId) return;
-
-    const userId = authSession.user.id;
-    const syncKey = `${userId}:${anonId}`;
-    // Prevent "Syncing..." from re-triggering endlessly during mobile token refreshes.
-    if (accountDetailsSyncMarkerRef.current === syncKey && anonLinksLinkedForDevice) {
-      // If we already linked and still show "Syncing...", it means we got stuck mid-flight.
-      // Force-unblock the UI rather than re-running the sync.
-      setAccountSaving(false);
-      return;
-    }
-    accountDetailsSyncMarkerRef.current = syncKey;
-
-    // Reset the gate each time we sign into a (potentially new) user or device anon_id.
-    setAnonLinksLinkedForDevice(false);
-
-    const fallbackDisplayName = getDefaultDisplayNameForUser(authSession.user);
-    const fallbackAvatarUrl = getDefaultAvatarForUser(authSession.user);
-
-    let cancelled = false;
-    setAccountSaving(true);
-    accountSavingStartedAtRef.current = Date.now();
-    setAuthError('');
-
-    // Safety: if any of the network/auth calls hang, the UI must not stay in "Syncing…" forever.
-    // Use a ref-backed timer so it isn't cancelled/restarted by effect re-runs.
-    const accountSyncKey = `${userId}:${anonId}`;
-    if (accountSyncHardTimeoutRef.current.key !== accountSyncKey) {
-      try {
-        if (accountSyncHardTimeoutRef.current.timer) clearTimeout(accountSyncHardTimeoutRef.current.timer);
-      } catch {}
-      accountSyncHardTimeoutRef.current.key = accountSyncKey;
-      const unblockMs = 7000;
-      accountSyncHardTimeoutRef.current.timer = setTimeout(() => {
-        try {
-          setAccountSaving(false);
-          setAnonLinksLinkedForDevice(true);
-          // Show something immediately; profile will update when/if it finishes.
-          setAccountDisplayName(fallbackDisplayName);
-          setAccountAvatarUrl(fallbackAvatarUrl || '');
-          setAccountIsVerified(false);
-        } catch {}
-      }, unblockMs);
-    }
-
-    (async () => {
-      const timeoutMs = 5000;
-      const withTimeout = (promise, label) =>
-        Promise.race([
-          promise,
-          new Promise((_, reject) => setTimeout(() => reject(new Error(label)), timeoutMs)),
-        ]);
-
-      try {
-        // Ensure the Supabase client has this JWT before RLS-checked writes.
-        // React state can update before the client's auth store does → requests look like `anon` → 403 on anon_links.
-        if (authSession?.access_token && authSession?.refresh_token) {
-          try {
-            await withTimeout(
-              supabase.auth.setSession({
-                access_token: authSession.access_token,
-                refresh_token: authSession.refresh_token,
-              }),
-              'Supabase setSession timeout'
-            );
-          } catch (e) {
-            // If setSession hangs/fails, we still attempt anon_links/profile writes below.
-            console.warn('Supabase setSession failed/timeout:', e?.message || e);
-          }
-        }
-
-        // 1) Link this device's anon_id to the signed-in user.
-        try {
-          const { error: linkErr } = await withTimeout(
-            supabase
-              .from('anon_links')
-              .upsert(
-                { anon_id: anonId, user_id: userId, created_at: new Date().toISOString() },
-                { onConflict: 'anon_id' }
-              ),
-            'anon_links upsert timeout'
-          );
-          if (linkErr) console.warn('anon_links upsert:', linkErr.message || linkErr);
-        } catch (e) {
-          console.warn('anon_links upsert failed:', e?.message || e);
-        }
-
-        // Important: unblock cloud hydration after anon_links is at least attempted.
-        // Even if linking fails, we don't want hydration stuck waiting forever.
-        if (!cancelled) setAnonLinksLinkedForDevice(true);
-
-        // Unblock UI fast. Profiles load in the background; cloud hydration depends only on anon_links.
-        if (!cancelled) {
-          setAccountSaving(false);
-          setAccountDisplayName(fallbackDisplayName);
-          setAccountAvatarUrl(fallbackAvatarUrl || '');
-          setAccountIsVerified(false);
-        }
-
-        // 2) Load profile if it exists.
-        let profile = null;
-        try {
-          const { data } = await withTimeout(
-            supabase
-              .from('profiles')
-              .select('display_name, avatar_url, is_verified')
-              .eq('user_id', userId)
-              .maybeSingle(),
-            'profiles select timeout'
-          );
-          profile = data ?? null;
-        } catch {}
-
-        // 3) If no profile yet, create one using OAuth metadata defaults.
-        if (!profile) {
-          try {
-            await withTimeout(
-              supabase
-                .from('profiles')
-                .upsert(
-                  {
-                    user_id: userId,
-                    display_name: fallbackDisplayName,
-                    avatar_url: fallbackAvatarUrl || null,
-                    is_verified: false,
-                    updated_at: new Date().toISOString(),
-                  },
-                  { onConflict: 'user_id' }
-                ),
-              'profiles upsert timeout'
-            );
-            profile = { display_name: fallbackDisplayName, avatar_url: fallbackAvatarUrl || null, is_verified: false };
-          } catch {}
-        }
-
-        if (cancelled) return;
-        const dn = typeof profile?.display_name === 'string' ? profile.display_name : fallbackDisplayName;
-        const av = typeof profile?.avatar_url === 'string' ? profile.avatar_url : (fallbackAvatarUrl || '');
-        const ver = !!profile?.is_verified;
-        setAccountDisplayName(dn);
-        setAccountAvatarUrl(av || '');
-        setAccountIsVerified(ver);
-      } catch (e) {
-        // If network/auth calls hang, we still want to unblock the UI.
-        console.warn('Account sync timeout/error:', e?.message || e);
-        setAuthError(e?.message ? `Account sync failed: ${e.message}` : 'Account sync failed');
-      } finally {
-        if (!cancelled) setAccountSaving(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      // If this run is superseded or unmounted before the async work finishes, `finally`
-      // skips clearing — without this, accountSaving stays true and Save / Sign out stay disabled.
-      setAccountSaving(false);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authSession?.user?.id, identityInitialized, anonId]);
-
-  const handleSignInWithEmail = async () => {
-    if (!supabase) return;
-    if (isLikelyGmailAddress(authEmail)) {
-      setAuthNotice('');
-      setAuthError(GMAIL_USE_GOOGLE_ONLY_MSG);
-      return;
-    }
-    setEmailAuthAction('signin');
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      try {
-        flushInProgressDraftNowRef.current();
-      } catch {
-        // ignore
-      }
-      const timeoutMs = 12000;
-      const res = await Promise.race([
-        supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Sign in timed out. Try again.')), timeoutMs)),
-      ]);
-      if (res.error) throw res.error;
-      setAuthSession(res.data.session ?? null);
-      setShowAccountModal(false);
-      showAccountActivityToast('Signed in.', 'success');
-    } catch (e) {
-      const msg = e?.message || 'Sign in failed';
-      const lower = String(msg).toLowerCase();
-      if (
-        isLikelyGmailAddress(authEmail) &&
-        (lower.includes('invalid login credentials') ||
-          lower.includes('email not confirmed') ||
-          lower.includes('invalid email or password'))
-      ) {
-        setAuthError(
-          `${msg} If this Gmail was created with Google OAuth, use "Continue with Google" instead of email/password.`
-        );
-      } else {
-        setAuthError(msg);
-      }
-    } finally {
-      setEmailAuthAction(null);
-    }
-  };
-
-  const handleAuthFieldKeyDown = (e) => {
-    if (e.key !== 'Enter') return;
-    if (emailAuthAction !== null) return;
-    e.preventDefault();
-    void handleSignInWithEmail();
-  };
-
-  const handleSignUpWithEmail = async () => {
-    if (!supabase) return;
-    if (isLikelyGmailAddress(authEmail)) {
-      setAuthNotice('');
-      setAuthError(GMAIL_USE_GOOGLE_ONLY_MSG);
-      return;
-    }
-    setEmailAuthAction('signup');
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      const email = authEmail.trim();
-      const password = authPassword;
-      if (!email) throw new Error('Please enter your email.');
-      if (!password) throw new Error('Please enter your password.');
-
-      // Only provide emailRedirectTo when explicitly configured.
-      // Otherwise Supabase will use its configured Site URL.
-      const configuredEmailRedirectTo = import.meta.env.VITE_SUPABASE_OAUTH_REDIRECT_TO || '';
-      const payload = {
-        email,
-        password,
-      };
-      if (configuredEmailRedirectTo) {
-        payload.options = { emailRedirectTo: getRedirectToWithSid(configuredEmailRedirectTo) };
-      }
-
-      const res = await supabase.auth.signUp(payload);
-      if (res.error) throw res.error;
-
-      const nextSession = res.data?.session ?? null;
-      setAuthSession(nextSession);
-      setShowAccountModal(false);
-      if (nextSession) {
-        showAccountActivityToast('Account created — you are signed in.', 'success');
-      } else {
-        const gmailHint = isLikelyGmailAddress(email)
-          ? ' If this Gmail is meant for Google OAuth, use "Continue with Google" (no confirmation email in that flow).'
-          : '';
-        showAccountActivityToast(
-          `Check your email to confirm your account, then use Sign in here.${gmailHint}`,
-          'success'
-        );
-      }
-    } catch (e) {
-      const msg = e?.message || 'Sign up failed';
-      const lower = String(msg).toLowerCase();
-      if (
-        isLikelyGmailAddress(authEmail) &&
-        (lower.includes('already') ||
-          lower.includes('registered') ||
-          lower.includes('exists') ||
-          lower.includes('identity'))
-      ) {
-        setAuthError(`${msg} If this Gmail already uses Google sign-in, click "Continue with Google".`);
-      } else {
-        setAuthError(msg);
-      }
-    } finally {
-      setEmailAuthAction(null);
-    }
-  };
-
-  const handleResendSignupConfirmation = async () => {
-    if (!supabase) return;
-    const email = authEmail.trim();
-    if (!email) return;
-    if (isLikelyGmailAddress(email)) {
-      setAuthNotice('');
-      setAuthError(GMAIL_USE_GOOGLE_ONLY_MSG);
-      return;
-    }
-    setEmailAuthAction('resend');
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      const configuredEmailRedirectTo = import.meta.env.VITE_SUPABASE_OAUTH_REDIRECT_TO || '';
-      const payload = {
-        type: 'signup',
-        email,
-      };
-      if (configuredEmailRedirectTo) {
-        payload.options = { emailRedirectTo: getRedirectToWithSid(configuredEmailRedirectTo) };
-      }
-
-      const res = await supabase.auth.resend(payload);
-      if (res.error) throw res.error;
-      setAuthNotice('If the email is deliverable, you should receive another confirmation shortly.');
-      showAccountActivityToast('If that address is registered, a confirmation email is on the way.', 'success');
-    } catch (e) {
-      setAuthError(e?.message || 'Could not resend confirmation email');
-    } finally {
-      setEmailAuthAction(null);
-    }
-  };
-
-  const handleSignInWithGoogle = async () => {
-    if (!supabase) return;
-    setEmailAuthAction('google');
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      try {
-        flushInProgressDraftNowRef.current();
-      } catch {
-        // ignore
-      }
-      try {
-        sessionStorage.setItem(OAUTH_RETURN_EXPECTED_KEY, '1');
-      } catch {
-        // ignore
-      }
-      // Supabase will use its configured Site URL / redirect rules.
-      // Only provide redirectTo when explicitly configured to avoid
-      // "redirect_to parameter is not allowed" failures.
-      const configuredRedirectTo = import.meta.env.VITE_SUPABASE_OAUTH_REDIRECT_TO || '';
-      const payload = {
-        provider: 'google',
-        options: {
-          // Always show Google’s account picker instead of silently reusing the last session.
-          queryParams: { prompt: 'select_account' },
-          ...(configuredRedirectTo ? { redirectTo: getRedirectToWithSid(configuredRedirectTo) } : {}),
-        },
-      };
-
-      const timeoutMs = 12000;
-      const res = await Promise.race([
-        supabase.auth.signInWithOAuth(payload),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Google sign-in timed out. Try again.')), timeoutMs)),
-      ]);
-      if (res.error) throw res.error;
-    } catch (e) {
-      console.error('Google sign-in error:', e);
-      setAuthError(e?.message || 'Google sign-in failed');
-      try {
-        sessionStorage.removeItem(OAUTH_RETURN_EXPECTED_KEY);
-      } catch {
-        // ignore
-      }
-    } finally {
-      setEmailAuthAction(null);
-    }
-  };
-
-  const handleResetPassword = async () => {
-    if (!supabase) return;
-    const email = authEmail.trim();
-    if (!email) {
-      setAuthError('Enter the email you used to sign up.');
-      return;
-    }
-    if (isLikelyGmailAddress(email)) {
-      setAuthNotice('');
-      setAuthError(GMAIL_USE_GOOGLE_ONLY_MSG);
-      return;
-    }
-    setEmailAuthAction('reset');
-    setAuthError('');
-    setAuthNotice('');
-    try {
-      const redirectTo = getPasswordRecoveryRedirectTo();
-      const timeoutMs = 12000;
-      const resetPromise = redirectTo
-        ? supabase.auth.resetPasswordForEmail(email, { redirectTo })
-        : supabase.auth.resetPasswordForEmail(email);
-      const res = await Promise.race([
-        resetPromise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Reset request timed out. Try again.')), timeoutMs)),
-      ]);
-      if (res.error) throw res.error;
-      setAuthNotice(
-        'If that address has an account, we sent a reset link. Check your inbox and spam folder. The link opens this site so you can pick a new password.'
-      );
-      setShowForgotPassword(false);
-      showAccountActivityToast('If that email is registered, we sent a reset link.', 'success');
-    } catch (e) {
-      setAuthError(e?.message || 'Reset failed');
-    } finally {
-      setEmailAuthAction(null);
-    }
-  };
-
-  const handleRecoverySetPassword = async () => {
-    if (!supabase) return;
-    const p1 = newRecoveryPassword;
-    const p2 = newRecoveryPassword2;
-    if (p1.length < 6) {
-      setAuthError('Use at least 6 characters.');
-      return;
-    }
-    if (p1 !== p2) {
-      setAuthError('Passwords do not match.');
-      return;
-    }
-    setRecoveryBusy(true);
-    setAuthError('');
-    try {
-      const timeoutMs = 12000;
-      const res = await Promise.race([
-        supabase.auth.updateUser({ password: p1 }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Save password timed out. Try again.')), timeoutMs)),
-      ]);
-      const { error } = res ?? {};
-      if (error) throw error;
-      setPasswordRecoveryMode(false);
-      setNewRecoveryPassword('');
-      setNewRecoveryPassword2('');
-      setAuthNotice('Password updated. You are signed in.');
-      setShowAccountModal(false);
-    } catch (e) {
-      setAuthError(e?.message || 'Could not update password');
-    } finally {
-      setRecoveryBusy(false);
-    }
-  };
-
-  const handleSignOut = () => {
-    if (!supabase) return;
-    setShowAccountModal(false);
-    setAuthError('');
-    setAuthNotice('');
-    setAnonLinksLinkedForDevice(false);
-    accountDetailsSyncMarkerRef.current = '';
-    setPasswordRecoveryMode(false);
-    setNewRecoveryPassword('');
-    setNewRecoveryPassword2('');
-    setShowForgotPassword(false);
-    setProfileSaveUi('idle');
-    setAuthSession(null);
-    try { localStorage.removeItem(DAILY_COMPLETIONS_KEY); } catch {}
-    try { localStorage.removeItem(BALL_KNOWLEDGE_DAILY_KEY); } catch {}
-    try { localStorage.removeItem(IN_PROGRESS_DRAFT_KEY); } catch {}
-    setDailyCompletions({});
-    setBallKnowledgeDailyCompletions({});
-    setSelectedDailyDetail(null);
-    setSelectedBallKnowledgeDetail(null);
-    resetPuzzleState();
-    setAccountDisplayName('');
-    setAccountAvatarUrl('');
-    setAccountIsVerified(false);
-    setAuthEmail('');
-    setAuthPassword('');
-    try { localStorage.removeItem(key('nba-mantle-cloud-user-id')); } catch {}
-    void (async () => {
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        console.warn('signOut:', error.message || error);
-        showAccountActivityToast(
-          "Couldn't finish signing out with the server. Refresh the page if your account still looks signed in.",
-          'error'
-        );
-        return;
-      }
-        showAccountActivityToast('Signed out. Guest mode on this device — sign in anytime to save progress again.', 'success');
-    })();
-  };
-
-  const handleSaveDisplayName = (overrideDisplayName) => {
-    if (!supabase) return;
-    if (!authSession?.user) return;
-    if (profileSaveUi === 'saving') return;
-    // If this handler is accidentally used directly as an `onClick` handler,
-    // React will pass the click event as the first argument. Guard against that.
-    const candidate =
-      typeof overrideDisplayName === 'string' ? overrideDisplayName : undefined;
-    const displayName = String(candidate ?? accountDisplayName).trim();
-    if (!displayName) {
-      setAuthError('Enter a display name.');
-      showAccountActivityToast('Enter a display name to save.', 'error');
-      return;
-    }
-    const avatarUrl = accountAvatarUrl.trim() || null;
-    const userId = authSession.user.id;
-
-    setAuthError('');
-    setProfileSaveUi('saving');
-
-    void supabase
-      .from('profiles')
-      .update({ display_name: displayName, avatar_url: avatarUrl, updated_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .then(async ({ error }) => {
-        if (error) {
-          const msg = error.message || 'Could not save profile';
-          setAuthError(msg);
-          showAccountActivityToast(msg, 'error');
-          setProfileSaveUi('idle');
-          try {
-            const { data } = await supabase
-              .from('profiles')
-              .select('display_name, avatar_url, is_verified')
-              .eq('user_id', userId)
-              .maybeSingle();
-            if (data) {
-              setAccountDisplayName(typeof data.display_name === 'string' ? data.display_name : '');
-              setAccountAvatarUrl(typeof data.avatar_url === 'string' ? data.avatar_url : '');
-              setAccountIsVerified(!!data.is_verified);
-            }
-          } catch {
-            // ignore
-          }
-          return;
-        }
-        setAccountDisplayName(displayName);
-        setProfileSaveUi('saved');
-        showAccountActivityToast('Display name saved. Leaderboards will use this name.', 'success');
-        window.setTimeout(() => {
-          setProfileSaveUi((s) => (s === 'saved' ? 'idle' : s));
-        }, 2800);
-      })
-      .catch((e) => {
-        const msg = e?.message || 'Could not save profile';
-        setAuthError(msg);
-        showAccountActivityToast(msg, 'error');
-        setProfileSaveUi('idle');
-      });
-  };
-
-  const submitCompletionToCloud = async (
-    { mode, dailyNumber, date, answer, guesses, won, guessHistory = [], top5 = [] },
-    { uiNotify = false, forceGuest = false } = {}
-  ) => {
-    try {
-      let user_id = authSession?.user?.id ? String(authSession.user.id).trim() : null;
-      // Auth state often lags the UI (e.g. reveal clicked while session is still hydrating).
-      // Without user_id, we write a device-anon row and leaderboards ignore it (uid IS NULL).
-      if (!user_id && supabase) {
-        const waits = [0, 120, 280, 450];
-        for (const ms of waits) {
-          if (ms) await new Promise((r) => setTimeout(r, ms));
-          try {
-            const { data: sess } = await supabase.auth.getSession();
-            const sid = sess?.session?.user?.id;
-            if (sid) {
-              user_id = String(sid).trim();
-              break;
-            }
-          } catch {}
-          try {
-            const { data: u, error: userErr } = await supabase.auth.getUser();
-            if (!userErr && u?.user?.id) {
-              user_id = String(u.user.id).trim();
-              break;
-            }
-          } catch {}
-        }
-      }
-      const deviceAnonId = getOrCreateAnalyticsId();
-      const dn = Number(dailyNumber);
-      const mantleKey = `${normalizeMantleRunMode(mode)}:${dn}`;
-      const cloudSlotOccupied =
-        !forceGuest && Number.isFinite(dn) && dn >= 1 && accountMantleSlotKeysRef.current.has(mantleKey);
-      // Account already has a row for this puzzle (canonical user or linked guest). Use device
-      // anon_id so we do not upsert over the existing user:{id} row; still set user_id on the
-      // row so get_leaderboard_snapshot can attribute reveals (won=false) and non-wins to the account.
-      const emulateGuest = !!user_id && (forceGuest || cloudSlotOccupied);
-      // Table uniqueness is keyed by anon_id+mode+daily_number.
-      const anon_id = emulateGuest || !user_id ? deviceAnonId : `user:${user_id}`;
-      // Treat "unknown" as supported so we don't drop guess history on first save.
-      const detailsOk = mantleRunsDetailsSupported !== false;
-
-      if (!supabase) {
-        setSupabaseDebug({ lastSubmitOk: false, lastError: 'Supabase not configured (missing VITE env vars)' });
-        if (uiNotify) showAccountActivityToast('Cloud save unavailable (Supabase not configured).', 'error');
-        return;
-      }
-
-      const payload = {
-        anon_id,
-        user_id,
-        mode,
-        daily_number: dailyNumber,
-        date,
-        answer,
-        guesses,
-        won,
-        ...(detailsOk ? { guess_history: guessHistory, top5 } : {}),
-      };
-
-      // One row per (anon_id, mode, daily_number) — DB enforces uniqueness (e.g. mantle_runs_unique).
-      // Upsert so replays / retries update instead of violating the constraint.
-      const upsertMantleRun = async (body) =>
-        supabase.from('mantle_runs').upsert(body, {
-          onConflict: 'anon_id,mode,daily_number',
-        });
-
-      try {
-        let ins = await upsertMantleRun(payload);
-        // Legacy DBs: unique (user_id, mode, daily_number) conflicts with emulateGuest (device anon + user_id).
-        const errStr = `${ins?.error?.message || ''} ${ins?.error?.details || ''} ${ins?.error?.hint || ''}`;
-        const dupUserModeDaily =
-          emulateGuest &&
-          user_id &&
-          ins?.error &&
-          /mantle_runs_user_mode_daily|user_mode_daily/i.test(errStr);
-        if (dupUserModeDaily) {
-          ins = await upsertMantleRun({ ...payload, user_id: null });
-        }
-        if (ins?.error) throw ins.error;
-      } catch (e) {
-        // Fallback for older DBs that don't have detail columns yet.
-        if (detailsOk) {
-          const retryPayload = {
-            anon_id,
-            user_id,
-            mode,
-            daily_number: dailyNumber,
-            date,
-            answer,
-            guesses,
-            won,
-          };
-          try {
-            let retry = await supabase.from('mantle_runs').upsert(retryPayload, {
-              onConflict: 'anon_id,mode,daily_number',
-            });
-            const retryErrStr = `${retry?.error?.message || ''} ${retry?.error?.details || ''}`;
-            if (
-              retry?.error &&
-              emulateGuest &&
-              user_id &&
-              /mantle_runs_user_mode_daily|user_mode_daily/i.test(retryErrStr)
-            ) {
-              retry = await supabase.from('mantle_runs').upsert(
-                { ...retryPayload, user_id: null },
-                { onConflict: 'anon_id,mode,daily_number' }
-              );
-            }
-            if (!retry?.error) {
-              setMantleRunsDetailsSupported(false);
-            } else {
-              throw retry.error;
-            }
-          } catch (retryErr) {
-            const msg = retryErr?.message || 'Save failed';
-            console.error('Supabase mantle_runs insert error:', retryErr);
-            setSupabaseDebug({ lastSubmitOk: false, lastError: msg });
-            if (uiNotify) showAccountActivityToast(`Cloud save failed: ${msg}`, 'error');
-            return;
-          }
-        } else {
-        const msg = e?.message || 'Save failed';
-        console.error('Supabase mantle_runs insert error:', e);
-        setSupabaseDebug({ lastSubmitOk: false, lastError: msg });
-        if (uiNotify) showAccountActivityToast(`Cloud save failed: ${msg}`, 'error');
-        return;
-        }
-      }
-
-      setSupabaseDebug({ lastSubmitOk: true, lastError: '' });
-      if (uiNotify) showAccountActivityToast('Saved to cloud.', 'success');
-
-      if (user_id && !emulateGuest && Number.isFinite(dn) && dn >= 1) {
-        accountMantleSlotKeysRef.current.add(mantleKey);
-      }
-
-      // After a successful write, refresh cloud completions so stats/past games update immediately.
-      try {
-        cloudHydrateLastTsRef.current = 0;
-      } catch {}
-
-      // Bust global-average cache and refetch so win count / avg update immediately (not stuck on 1 win / 12h cache).
-      try {
-        const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-        const cacheKey = key(`nba-mantle-global-daily-avg-v2-${m}-${dailyNumber}`);
-        localStorage.removeItem(cacheKey);
-      } catch {}
-      void (async () => {
-        try {
-          const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-          const next = await fetchGlobalDailyAverage({ mode: m, dailyNumber, forceRefresh: true });
-          setPostWinGlobalDailyAverage(next);
-        } catch {}
-      })();
-    } catch {
-      // ignore
-    }
-  };
-
-  const hydrateCompletionsFromCloud = useCallback(async ({ force = false } = {}) => {
-    if (!supabase) return false;
-    if (!authSession?.user?.id) return false;
-    if (!identityInitialized) return false;
-    if (!anonId) return false;
-
-    const now = Date.now();
-    if (!force && now - cloudHydrateLastTsRef.current < 2500) return true;
-    if (cloudHydrateInFlightRef.current) return true;
-    cloudHydrateInFlightRef.current = true;
-    cloudHydrateLastTsRef.current = now;
-
-    try {
-      const userId = authSession.user.id;
-      const detailsOk = mantleRunsDetailsSupported === true;
-      let mergedRows = [];
-
-      const { data: rpcRows, error: rpcErr } = await supabase.rpc('get_my_mantle_runs');
-      if (!rpcErr && Array.isArray(rpcRows)) {
-        mergedRows = rpcRows;
-      } else {
-          const columns = detailsOk
-          ? 'anon_id,mode,daily_number,date,answer,guesses,won,created_at,guess_history,top5'
-          : 'anon_id,mode,daily_number,date,answer,guesses,won,created_at';
-        const userQuery = supabase.from('mantle_runs').select(columns).eq('user_id', userId).limit(5000);
-        let anonQuery = Promise.resolve({ data: [], error: null });
-        if (anonLinksLinkedForDevice) {
-          anonQuery = (async () => {
-            try {
-              const { data: links, error: linksErr } = await supabase
-                .from('anon_links')
-                .select('anon_id')
-                .eq('user_id', userId)
-                .limit(200);
-              if (linksErr) return { data: [], error: linksErr };
-              const anonIds = Array.from(
-                new Set((links || []).map((r) => String(r?.anon_id || '').trim()).filter(Boolean))
-              );
-              if (!anonIds.length) return { data: [], error: null };
-              return supabase.from('mantle_runs').select(columns).in('anon_id', anonIds).limit(5000);
-            } catch (e) {
-              return { data: [], error: e };
-            }
-          })();
-        }
-
-        const [byUserRes, byAnonRes] = await Promise.all([userQuery, anonQuery]);
-        mergedRows = [
-          ...(Array.isArray(byUserRes?.data) ? byUserRes.data : []),
-          ...(Array.isArray(byAnonRes?.data) ? byAnonRes.data : []),
-        ];
-      }
-
-      const rowMap = new Map();
-      const rowScore = (row) => {
-        const gh = Array.isArray(row?.guess_history) ? row.guess_history.length : 0;
-        const t5 = Array.isArray(row?.top5) ? row.top5.length : 0;
-        const ca = typeof row?.created_at === 'string' ? row.created_at : '';
-        return { n: gh + t5, ca };
-      };
-      for (const r of mergedRows) {
-        const normalizedMode = normalizeMantleRunMode(r?.mode);
-        const dn = Number(r?.daily_number);
-        if (!Number.isFinite(dn) || dn < 1) continue;
-        const logicalKey = `${normalizedMode}|${dn}`;
-        const prev = rowMap.get(logicalKey);
-        if (!prev) {
-          rowMap.set(logicalKey, r);
-          continue;
-        }
-        const prevCanon = isCanonicalMantleUserRow(prev);
-        const rCanon = isCanonicalMantleUserRow(r);
-        if (prevCanon !== rCanon) {
-          rowMap.set(logicalKey, rCanon ? r : prev);
-          continue;
-        }
-        const a = rowScore(prev);
-        const b = rowScore(r);
-        if (b.n > a.n || (b.n === a.n && b.ca > a.ca)) rowMap.set(logicalKey, r);
-      }
-      const rows = Array.from(rowMap.values());
-
-      try {
-        accountMantleSlotKeysRef.current.clear();
-        for (const r of rows) {
-          const nm = normalizeMantleRunMode(r?.mode);
-          const n = Number(r?.daily_number);
-          if (Number.isFinite(n) && n >= 1) accountMantleSlotKeysRef.current.add(`${nm}:${n}`);
-        }
-      } catch {}
-
-      const toCompletionMap = (modeKey) => {
-        const out = {};
-        for (const r of rows) {
-          const normalizedMode = normalizeMantleRunMode(r?.mode);
-          if (normalizedMode !== modeKey) continue;
-
-          const n = Number(r?.daily_number);
-          if (!Number.isFinite(n) || n < 1) continue;
-          const keyNum = String(n);
-
-          const dateStr = typeof r?.date === 'string' ? r.date : '';
-          const completedAt = typeof r?.created_at === 'string' ? r.created_at : '';
-          const guesses = typeof r?.guesses === 'number' ? r.guesses : null;
-          const won = r?.won !== false;
-          const answer = typeof r?.answer === 'string' ? r.answer : '';
-          const guessHistory = Array.isArray(r?.guess_history) ? r.guess_history : [];
-          const top5 = Array.isArray(r?.top5) ? r.top5 : [];
-
-          const prev = out[keyNum];
-          if (!prev || (completedAt && prev.completedAt && completedAt > prev.completedAt) || (!prev.completedAt && completedAt)) {
-            out[keyNum] = { date: dateStr, completedAt, guesses, guessHistory, won, answer, top5 };
-          }
-        }
-        return out;
-      };
-
-      const dailyFromCloud = toCompletionMap('daily');
-      const hardcoreFromCloud = toCompletionMap('hardcore');
-
-      const merge = (local, cloud) => {
-        const next = { ...(local || {}) };
-        for (const [k, v] of Object.entries(cloud || {})) {
-          if (!next[k]) {
-            next[k] = v;
-            continue;
-          }
-          if (userId) {
-            // Signed in: merge intelligently so a stale cloud row cannot wipe a longer in-progress run
-            // (e.g. mid-game sign-in before partial rows were upserted).
-            next[k] = pickBetterMantleCompletionEntry(next[k], v);
-            continue;
-          }
-          const localEntry = next[k];
-          const hasLocalDetails =
-            Array.isArray(localEntry?.guessHistory) && localEntry.guessHistory.length > 0
-              ? true
-              : Array.isArray(localEntry?.top5) && localEntry.top5.length > 0;
-          next[k] = hasLocalDetails ? { ...v, ...localEntry } : { ...localEntry, ...v };
-        }
-        return next;
-      };
-
-      setDailyCompletions((prev) => {
-        const fromDisk = parseStoredCompletionMap(localStorage.getItem(DAILY_COMPLETIONS_KEY));
-        const localBase = { ...fromDisk, ...prev };
-        const merged = merge(localBase, dailyFromCloud || {});
-        try {
-          localStorage.setItem(DAILY_COMPLETIONS_KEY, JSON.stringify(merged));
-        } catch {}
-        return merged;
-      });
-      setBallKnowledgeDailyCompletions((prev) => {
-        const fromDisk = parseStoredCompletionMap(localStorage.getItem(BALL_KNOWLEDGE_DAILY_KEY));
-        const localBase = { ...fromDisk, ...prev };
-        const merged = merge(localBase, hardcoreFromCloud || {});
-        try {
-          localStorage.setItem(BALL_KNOWLEDGE_DAILY_KEY, JSON.stringify(merged));
-        } catch {}
-        return merged;
-      });
-      setCloudHydrateTick((t) => t + 1);
-      return true;
-    } catch (e) {
-      console.warn('Cloud hydrate failed:', e?.message || e);
-      return false;
-    } finally {
-      cloudHydrateInFlightRef.current = false;
-    }
-  }, [
-    anonId,
-    anonLinksLinkedForDevice,
-    authSession?.access_token,
-    authSession?.refresh_token,
-    authSession?.user?.id,
-    identityInitialized,
-    mantleRunsDetailsSupported,
-  ]);
-
-  const handleForceRefreshCloud = useCallback(() => {
-    void hydrateCompletionsFromCloud({ force: true }).then((ok) => {
-      if (ok) showAccountActivityToast('Cloud stats refreshed.', 'success');
-      else showAccountActivityToast('Could not refresh cloud stats yet.', 'error');
-    });
-  }, [hydrateCompletionsFromCloud, showAccountActivityToast]);
-
   const resetAllLocalDataNow = () => {
     try {
       // Remove all keys we own, across versions, plus the reset marker.
@@ -1859,161 +397,6 @@ const NBAGuessGame = () => {
     try { sessionStorage.clear(); } catch {}
     // Hard reload so React state can't keep stale data
     try { window.location.reload(); } catch {}
-  };
-
-  // (intentionally no public "test write" in production UI)
-
-  // v2 key: older builds cached 12h from RPC that read mantle_run_attempts → stuck at "1 win".
-  const GLOBAL_AVG_CACHE_TTL_MS = 1000 * 90; // 90s — stats should feel live; bust on each cloud save too.
-  const readCachedGlobalDailyAverage = ({ mode, dailyNumber, allowStale = false }) => {
-    const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-    const n = Number(dailyNumber);
-    if (!Number.isFinite(n) || n < 1) return null;
-    const cacheKey = key(`nba-mantle-global-daily-avg-v2-${m}-${n}`);
-    try {
-      const raw = localStorage.getItem(cacheKey);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed?.ts || typeof parsed.ts !== 'number') return null;
-      if (!allowStale && Date.now() - parsed.ts > GLOBAL_AVG_CACHE_TTL_MS) return null;
-      return parsed?.value ?? null;
-    } catch {
-      return null;
-    }
-  };
-  const writeCachedGlobalDailyAverage = ({ mode, dailyNumber, value }) => {
-    const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-    const n = Number(dailyNumber);
-    if (!Number.isFinite(n) || n < 1) return;
-    const cacheKey = key(`nba-mantle-global-daily-avg-v2-${m}-${n}`);
-    try {
-      localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), value }));
-    } catch {}
-  };
-
-  const fetchGlobalDailyAverage = async ({ mode, dailyNumber, forceRefresh = false }) => {
-    // mode: 'daily' | 'hardcore'
-    const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-    const n = Number(dailyNumber);
-    if (!Number.isFinite(n) || n < 1) return null;
-
-    const cacheKey = key(`nba-mantle-global-daily-avg-v2-${m}-${n}`);
-    if (!forceRefresh) {
-      const cached = readCachedGlobalDailyAverage({ mode: m, dailyNumber: n, allowStale: false });
-      if (cached != null) return cached;
-    }
-    const inFlight = globalDailyAvgInFlightRef.current.get(cacheKey);
-    if (inFlight) return inFlight;
-
-    // Global averages: Supabase RPC aggregates mantle_runs in SQL (see setup.sql).
-    // Keep this fast: if Supabase is slow/unreachable, return quickly (UI treats it as optional).
-    const RPC_TIMEOUT_MS = 2200;
-    const withRpcTimeout = (promise) =>
-      Promise.race([
-        promise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('RPC timeout')), RPC_TIMEOUT_MS)),
-      ]);
-
-    const run = (async () => {
-      // Preferred: single-daily RPC (AVG + COUNT in Postgres).
-      if (supabase) {
-        try {
-          const { data: rpcData, error: rpcErr } = await withRpcTimeout(supabase.rpc(
-            'get_mantle_answer_averages_for_daily',
-            { p_mode: m, p_daily_number: n }
-          ));
-          if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
-            const row = rpcData[0] ?? {};
-            const avg = row?.avg == null ? null : Number(row.avg);
-            const wins = row?.wins == null ? null : Number(row.wins);
-            if (avg == null) {
-              const value = { avg: null, wins: Number.isFinite(wins) ? wins : null };
-              writeCachedGlobalDailyAverage({ mode: m, dailyNumber: n, value });
-              return value;
-            }
-            if (Number.isFinite(avg)) {
-              const value = { avg, wins: Number.isFinite(wins) ? wins : null };
-              writeCachedGlobalDailyAverage({ mode: m, dailyNumber: n, value });
-              return value;
-            }
-          }
-        } catch {
-          // RPC missing, slow, or old — fall back below.
-        }
-
-        // Fallback: compute from mantle_runs rows if RPC is unavailable.
-        try {
-          const { data: rows, error: rowsErr } = await withRpcTimeout(
-            supabase
-              .from('mantle_runs')
-              .select('guesses')
-              .eq('mode', m)
-              .eq('daily_number', n)
-              .eq('won', true)
-              .limit(50000)
-          );
-          if (!rowsErr && Array.isArray(rows)) {
-            const wins = rows.length;
-            if (wins === 0) {
-              const value = { avg: null, wins: 0 };
-              writeCachedGlobalDailyAverage({ mode: m, dailyNumber: n, value });
-              return value;
-            }
-            let total = 0;
-            for (const r of rows) {
-              const g = Number(r?.guesses);
-              if (Number.isFinite(g)) total += g;
-            }
-            const avg = total / Math.max(1, wins);
-            if (Number.isFinite(avg)) {
-              const value = { avg, wins };
-              writeCachedGlobalDailyAverage({ mode: m, dailyNumber: n, value });
-              return value;
-            }
-          }
-        } catch {}
-      }
-      return null;
-    })();
-
-    globalDailyAvgInFlightRef.current.set(cacheKey, run);
-    try {
-      return await run;
-    } finally {
-      globalDailyAvgInFlightRef.current.delete(cacheKey);
-    }
-  };
-
-  const fetchDailyGuessPercentile = async ({ mode, dailyNumber, guesses }) => {
-    const m = mode === 'hardcore' ? 'hardcore' : 'daily';
-    const n = Number(dailyNumber);
-    const g = Number(guesses);
-    if (!Number.isFinite(n) || n < 1 || !Number.isFinite(g) || g <= 0) return null;
-    if (!supabase) return null;
-    try {
-      const { data, error } = await supabase
-        .from('mantle_runs')
-        .select('guesses')
-        .eq('mode', m)
-        .eq('daily_number', n)
-        .eq('won', true)
-        .not('guesses', 'is', null)
-        .limit(5000);
-      if (error) return null;
-      const values = (Array.isArray(data) ? data : [])
-        .map((r) => Number(r?.guesses))
-        .filter((v) => Number.isFinite(v) && v > 0)
-        .sort((a, b) => a - b);
-      if (!values.length) return null;
-      let countAtOrBelow = 0;
-      for (const v of values) {
-        if (v <= g) countAtOrBelow++;
-      }
-      const pct = Math.round((countAtOrBelow / values.length) * 100);
-      return Math.max(1, Math.min(99, pct));
-    } catch {
-      return null;
-    }
   };
 
   // Cache player name list locally so the UI feels instant on repeat visits.
@@ -2155,7 +538,6 @@ const NBAGuessGame = () => {
   const activeDailyNumber = activeDailyIndex + 1;
   const isPastDailySelected = activeDailyIndex !== todayDailyIndex;
 
-  // (leaderboard/profile modal removed)
 
   const formatHMS = useCallback((ms) => {
     const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -2347,17 +729,6 @@ const NBAGuessGame = () => {
     return next;
   };
   const [ballKnowledgeDailyCompletions, setBallKnowledgeDailyCompletions] = useState(() => ({}));
-  /** Latest maps for guest→account backfill (async must not read stale render closures). */
-  const dailyCompletionsRef = useRef({});
-  const ballKnowledgeDailyCompletionsRef = useRef({});
-  useEffect(() => {
-    dailyCompletionsRef.current = dailyCompletions || {};
-  }, [dailyCompletions]);
-  useEffect(() => {
-    ballKnowledgeDailyCompletionsRef.current = ballKnowledgeDailyCompletions || {};
-  }, [ballKnowledgeDailyCompletions]);
-  /** Bumped after a successful signed-in cloud hydrate so puzzle UI re-reads the canonical completion. */
-  const [cloudHydrateTick, setCloudHydrateTick] = useState(0);
   const [selectedBallKnowledgeDetail, setSelectedBallKnowledgeDetail] = useState(null);
   const [selectedHardcoreHistoryNum, setSelectedHardcoreHistoryNum] = useState('');
   const ballKnowledgeDailyAlreadyPlayed =
@@ -2367,56 +738,19 @@ const NBAGuessGame = () => {
   const hasExtraPanels = Object.keys(dailyCompletions).length > 0 || Object.keys(ballKnowledgeDailyCompletions).length > 0;
   const isPostGameView = gameWon || showAnswer || dailyAlreadyPlayed || ballKnowledgeDailyAlreadyPlayed;
 
-  useEffect(() => {
-    flushInProgressDraftNowRef.current = () => {
-      if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
-      if (gameWon || showAnswer) return;
-      if (!guessHistory.length) return;
-      const draft = {
-        v: MANTLE_IN_PROGRESS_DRAFT_VERSION,
-        mode: gameMode,
-        activeDailyIndex,
-        dailyNumber: activeDailyNumber,
-        guessHistory,
-        guessCount,
-        targetPlayer,
-        targetMaxSimilar,
-        prefetchedTargetTop5,
-        prefetchedTargetTop5For,
-        savedAt: new Date().toISOString(),
-      };
-      try {
-        localStorage.setItem(IN_PROGRESS_DRAFT_KEY, JSON.stringify(draft));
-      } catch {}
-    };
-  }, [
-    gameMode,
-    activeDailyIndex,
-    activeDailyNumber,
-    guessHistory,
-    guessCount,
-    gameWon,
-    showAnswer,
-    targetPlayer,
-    targetMaxSimilar,
-    prefetchedTargetTop5,
-    prefetchedTargetTop5For,
-    IN_PROGRESS_DRAFT_KEY,
-  ]);
-
   const clearInProgressDraftStorage = useCallback(() => {
     try {
       localStorage.removeItem(IN_PROGRESS_DRAFT_KEY);
     } catch {}
   }, [IN_PROGRESS_DRAFT_KEY]);
 
-  // Persist partial Daily / Hardcore runs so refresh + sign-in keep guesses (until win/reveal).
+  // Persist partial Daily / Hardcore runs so a refresh keeps guesses (until win/reveal).
   useEffect(() => {
     if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
     if (gameWon || showAnswer) return;
     const midRunDespiteDailyPlayed = guessHistory.length > 0 && dailyAlreadyPlayed;
     const midRunDespiteHardcorePlayed = guessHistory.length > 0 && ballKnowledgeDailyAlreadyPlayed;
-    // Cloud hydrate can set "already played" from a short row mid-game sign-in — still persist guesses.
+    // A saved partial row can mark the puzzle "already played" mid-run — still persist guesses.
     if (gameMode === 'daily' && dailyAlreadyPlayed && !midRunDespiteDailyPlayed) return;
     if (gameMode === 'ballKnowledgeDaily' && ballKnowledgeDailyAlreadyPlayed && !midRunDespiteHardcorePlayed) return;
     if (guessHistory.length === 0) {
@@ -2460,59 +794,6 @@ const NBAGuessGame = () => {
     IN_PROGRESS_DRAFT_KEY,
   ]);
 
-  // Guest + signed in: upsert partial progress to mantle_runs after each guess (debounced) so a mid-game
-  // sign-in can merge from cloud; guests write under the device anon_id until they link an account.
-  useEffect(() => {
-    if (!supabase) return;
-    if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
-    if (gameWon || showAnswer) return;
-    const midRunDespiteDailyPlayed = guessHistory.length > 0 && dailyAlreadyPlayed;
-    const midRunDespiteHardcorePlayed = guessHistory.length > 0 && ballKnowledgeDailyAlreadyPlayed;
-    if (gameMode === 'daily' && dailyAlreadyPlayed && !midRunDespiteDailyPlayed) return;
-    if (gameMode === 'ballKnowledgeDaily' && ballKnowledgeDailyAlreadyPlayed && !midRunDespiteHardcorePlayed) return;
-    if (guessHistory.length === 0) return;
-    const dateStr = isPastDailySelected
-      ? getDisplayDateForDailyIndex(activeDailyIndex)
-      : (todayYmdNY || getDisplayDateForDailyIndex(activeDailyIndex));
-    const mode = gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily';
-    const history = guessHistory.map((g) => ({
-      name: g.name,
-      score: g.score,
-      ...(g?.breakdown && typeof g.breakdown === 'object' ? { breakdown: g.breakdown } : {}),
-    }));
-    const t = window.setTimeout(() => {
-      void submitCompletionToCloud(
-        {
-          mode,
-          dailyNumber: activeDailyNumber,
-          date: dateStr,
-          answer: typeof targetPlayer === 'string' ? targetPlayer : '',
-          guesses: guessCount,
-          won: false,
-          guessHistory: history,
-          top5: [],
-        },
-        { uiNotify: false }
-      );
-    }, 450);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- submitCompletionToCloud identity changes every render
-  }, [
-    supabase,
-    gameMode,
-    gameWon,
-    showAnswer,
-    dailyAlreadyPlayed,
-    ballKnowledgeDailyAlreadyPlayed,
-    guessHistory,
-    guessCount,
-    activeDailyNumber,
-    activeDailyIndex,
-    targetPlayer,
-    isPastDailySelected,
-    todayYmdNY,
-  ]);
-
   useEffect(() => {
     if (!isPostGameView) {
       setPostGameRightPanelView('guesses');
@@ -2529,220 +810,9 @@ const NBAGuessGame = () => {
     });
   }, [isPostGameView, postGameRightPanelView]);
 
-  // When signed in, hydrate local daily completions from all devices linked to this account.
-  useEffect(() => {
-    void hydrateCompletionsFromCloud({ force: true });
-  }, [hydrateCompletionsFromCloud]);
-
-  // While signed in, periodically refresh so other-device progress shows without reload.
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    if (!identityInitialized) return;
-    if (!anonId) return;
-    const id = setInterval(() => {
-      void hydrateCompletionsFromCloud();
-    }, 12000);
-    return () => clearInterval(id);
-  }, [authSession?.user?.id, identityInitialized, anonId, hydrateCompletionsFromCloud]);
-
-  // Right after sign-in, force a cloud hydrate immediately and once again shortly after.
-  // This makes Daily/Hardcore recent guesses appear without waiting for the periodic poll.
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    if (!identityInitialized) return;
-    if (!anonId) return;
-    cloudHydrateLastTsRef.current = 0;
-    void hydrateCompletionsFromCloud({ force: true });
-    const t = setTimeout(() => {
-      cloudHydrateLastTsRef.current = 0;
-      void hydrateCompletionsFromCloud({ force: true });
-    }, 1200);
-    return () => clearTimeout(t);
-  }, [authSession?.user?.id, identityInitialized, anonId, anonLinksLinkedForDevice, hydrateCompletionsFromCloud]);
-
-  // Guest guesses are keyed by device anon_id until anon_links exists; RPC get_my_mantle_runs needs the link.
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    if (!identityInitialized) return;
-    if (!anonId) return;
-    if (!anonLinksLinkedForDevice) return;
-    cloudHydrateLastTsRef.current = 0;
-    void hydrateCompletionsFromCloud({ force: true });
-  }, [authSession?.user?.id, identityInitialized, anonId, anonLinksLinkedForDevice, hydrateCompletionsFromCloud]);
-
-  // If a user solved Daily/Hardcore while signed out, those completions exist only locally.
-  // On sign-in, push local history once so it becomes available on other devices.
-  // Skip any (mode, daily_number) that already exists in cloud for this account (including linked
-  // guest rows) so we never overwrite an existing saved game.
-  // If we cannot list existing rows after retries, skip all uploads: an empty key set would risk
-  // overwriting real cloud saves on transient errors.
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    if (!supabase) return;
-    if (!identityInitialized) return;
-    if (!anonId) return;
-
-    const userId = authSession.user.id;
-    const marker = `${userId}:${anonId}`;
-    if (accountBackfillMarkerRef.current === marker) return;
-    if (accountBackfillInFlightRef.current) return;
-    accountBackfillInFlightRef.current = true;
-
-    const mergeLocalSnapshotsForBackfill = () => {
-      const pickBetter = (a, b) => {
-        if (!a || typeof a !== 'object') return b;
-        if (!b || typeof b !== 'object') return a;
-        const ah = Array.isArray(a.guessHistory) ? a.guessHistory.length : 0;
-        const bh = Array.isArray(b.guessHistory) ? b.guessHistory.length : 0;
-        if (bh !== ah) return bh > ah ? b : a;
-        const ag = Number(a.guesses);
-        const bg = Number(b.guesses);
-        if (Number.isFinite(bg) && Number.isFinite(ag) && bg !== ag) return bg > ag ? b : a;
-        const at = String(a.completedAt || '');
-        const bt = String(b.completedAt || '');
-        if (bt !== at) return bt > at ? b : a;
-        return { ...b, ...a };
-      };
-      const mergeMaps = (stateMap, lsRaw) => {
-        let ls = {};
-        try {
-          const p = JSON.parse(lsRaw || '{}');
-          ls = p && typeof p === 'object' ? p : {};
-        } catch {
-          ls = {};
-        }
-        const keys = new Set([...Object.keys(stateMap || {}), ...Object.keys(ls)]);
-        const out = {};
-        for (const k of keys) {
-          const sk = stateMap?.[k];
-          const lk = ls?.[k];
-          if (sk && lk) out[k] = pickBetter(sk, lk);
-          else out[k] = sk || lk;
-        }
-        return out;
-      };
-      try {
-        return {
-          dailyLocal: mergeMaps(dailyCompletionsRef.current, localStorage.getItem(DAILY_COMPLETIONS_KEY)),
-          hardcoreLocal: mergeMaps(
-            ballKnowledgeDailyCompletionsRef.current,
-            localStorage.getItem(BALL_KNOWLEDGE_DAILY_KEY)
-          ),
-        };
-      } catch {
-        return {
-          dailyLocal: { ...(dailyCompletionsRef.current || {}) },
-          hardcoreLocal: { ...(ballKnowledgeDailyCompletionsRef.current || {}) },
-        };
-      }
-    };
-
-    const buildExistingKeySet = (rows) => {
-      const set = new Set();
-      for (const r of rows || []) {
-        // Linked guest rows (device anon_id, user_id null) appear in get_my_mantle_runs but do not
-        // count on leaderboards until a canonical row exists. Treat only canonical rows as "already
-        // uploaded" so we still upsert user:{id} after sign-in.
-        if (!isCanonicalMantleUserRow(r)) continue;
-        const nm = normalizeMantleRunMode(r?.mode);
-        const dn = Number(r?.daily_number);
-        if (Number.isFinite(dn) && dn >= 1) set.add(`${nm}:${dn}`);
-      }
-      return set;
-    };
-
-    const loadExistingCloudRunKeysWithRetry = async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const { data: rpcRows, error: rpcErr } = await supabase.rpc('get_my_mantle_runs');
-          if (!rpcErr && Array.isArray(rpcRows)) {
-            return { ok: true, keys: buildExistingKeySet(rpcRows) };
-          }
-          const { data, error } = await supabase
-            .from('mantle_runs')
-            .select('mode, daily_number')
-            .eq('user_id', userId)
-            .limit(5000);
-          if (!error) return { ok: true, keys: buildExistingKeySet(data) };
-        } catch (e) {
-          console.warn('Guest-to-account backfill: read existing runs attempt failed', e?.message || e);
-        }
-        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
-      }
-      return { ok: false };
-    };
-
-    void (async () => {
-      try {
-        try {
-          if (authSession?.access_token && authSession?.refresh_token) {
-            await supabase.auth.setSession({
-              access_token: authSession.access_token,
-              refresh_token: authSession.refresh_token,
-            });
-          }
-        } catch {
-          // Best-effort: even if setSession fails, writes may still go through.
-        }
-
-        const loaded = await loadExistingCloudRunKeysWithRetry();
-        if (!loaded.ok) {
-          console.warn(
-            'Guest-to-account backfill: could not verify existing cloud saves after retries; skipping upload (avoids overwrite).'
-          );
-          return;
-        }
-        const existingKeys = loaded.keys;
-
-        const { dailyLocal, hardcoreLocal } = mergeLocalSnapshotsForBackfill();
-
-        const jobs = [];
-        for (const [numStr, entry] of Object.entries(dailyLocal || {})) {
-          const n = Number(numStr);
-          if (!Number.isFinite(n) || n < 1) continue;
-          if (existingKeys.has(`daily:${n}`)) continue;
-          jobs.push(
-            submitCompletionToCloud({
-              mode: 'daily',
-              dailyNumber: n,
-              date: typeof entry?.date === 'string' ? entry.date : '',
-              answer: typeof entry?.answer === 'string' ? entry.answer : '',
-              guesses: Number.isFinite(Number(entry?.guesses)) ? Number(entry.guesses) : 0,
-              won: entry?.won !== false,
-              guessHistory: Array.isArray(entry?.guessHistory) ? entry.guessHistory : [],
-              top5: Array.isArray(entry?.top5) ? entry.top5 : [],
-            })
-          );
-        }
-        for (const [numStr, entry] of Object.entries(hardcoreLocal || {})) {
-          const n = Number(numStr);
-          if (!Number.isFinite(n) || n < 1) continue;
-          if (existingKeys.has(`hardcore:${n}`)) continue;
-          jobs.push(
-            submitCompletionToCloud({
-              mode: 'hardcore',
-              dailyNumber: n,
-              date: typeof entry?.date === 'string' ? entry.date : '',
-              answer: typeof entry?.answer === 'string' ? entry.answer : '',
-              guesses: Number.isFinite(Number(entry?.guesses)) ? Number(entry.guesses) : 0,
-              won: entry?.won !== false,
-              guessHistory: Array.isArray(entry?.guessHistory) ? entry.guessHistory : [],
-              top5: Array.isArray(entry?.top5) ? entry.top5 : [],
-            })
-          );
-        }
-
-        if (jobs.length) await Promise.allSettled(jobs);
-        accountBackfillMarkerRef.current = marker;
-      } finally {
-        accountBackfillInFlightRef.current = false;
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authSession, identityInitialized, anonId, anonLinksLinkedForDevice]);
   useEffect(() => {
     // On storage version migration, wipe legacy keys then start empty. Otherwise rehydrate from
-    // localStorage so OAuth redirects / full reload keep guest progress until cloud merge runs.
+    // localStorage so a reload keeps past results.
     let migrated = false;
     try {
       const markerKey = 'nba-mantle-storage-reset-marker';
@@ -2783,40 +853,11 @@ const NBAGuessGame = () => {
       setDailyCompletions({});
       setBallKnowledgeDailyCompletions({});
     } else {
-      // Guest progress is intentionally not restored from disk on load (session-only). Signed-in
-      // hydration merges localStorage + cloud; OAuth return is navigate (not reload) so pending
-      // guest rows in localStorage are still available for that merge.
-      setDailyCompletions({});
-      setBallKnowledgeDailyCompletions({});
+      // Progress lives only on this device: restore past Daily / Hardcore results on load.
+      setDailyCompletions(readDailyCompletionsFromLocalStorage(DAILY_COMPLETIONS_KEY));
+      setBallKnowledgeDailyCompletions(readBallKnowledgeDailyFromLocalStorage(BALL_KNOWLEDGE_DAILY_KEY));
     }
   }, []);
-
-  // Guests: no persisted completions in the UI. Full refresh clears completion maps so a guest
-  // reload starts without past wins — but we never drop IN_PROGRESS_DRAFT_KEY here: OAuth / PKCE
-  // return is a full reload and session hydrates after this effect; clearing the draft raced sign-in
-  // and dropped mid-game runs (React Strict Mode also consumed the OAuth preserve flag too early).
-  useEffect(() => {
-    if (!identityInitialized) return;
-    if (authLoading) return;
-    if (authSession?.user?.id) return;
-    if (isPageReload()) {
-      try {
-        localStorage.removeItem(DAILY_COMPLETIONS_KEY);
-        localStorage.removeItem(BALL_KNOWLEDGE_DAILY_KEY);
-      } catch {}
-    }
-    setDailyCompletions({});
-    setBallKnowledgeDailyCompletions({});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identityInitialized, authLoading, authSession?.user?.id]);
-
-  // Clear OAuth "about to return" marker only after session is present (avoid consuming it before hydrate).
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    try {
-      sessionStorage.removeItem(OAUTH_RETURN_EXPECTED_KEY);
-    } catch {}
-  }, [authSession?.user?.id]);
 
   const resetPuzzleState = () => {
     setGuess('');
@@ -2829,8 +870,6 @@ const NBAGuessGame = () => {
     setSuggestions([]);
     setShowSuggestions(false);
     setSelectedSuggestionIndex(-1);
-    setPostWinGlobalDailyAverage(null);
-    setPostWinGlobalDailyAverageLoading(false);
     bestPrevRef.current = null;
     setBestSoFar(null);
     setBestDelta(null);
@@ -2904,7 +943,7 @@ const NBAGuessGame = () => {
       return;
     }
     // If localStorage already has an in-progress draft for this exact puzzle, do not wipe React state.
-    // Otherwise OAuth/sign-in + re-mount can re-run this effect and clear guesses before the draft restore effect runs.
+    // Otherwise a re-mount can re-run this effect and clear guesses before the draft restore effect runs.
     try {
       const raw = localStorage.getItem(IN_PROGRESS_DRAFT_KEY);
       const d = parseMantleInProgressDraft(raw);
@@ -2926,9 +965,8 @@ const NBAGuessGame = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameMode, activeDailyIndex]);
 
-  // Restore in-progress Daily / Hardcore (partial run) after refresh or sign-in.
+  // Restore in-progress Daily / Hardcore (partial run) after refresh.
   useEffect(() => {
-    if (!identityInitialized) return;
     if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
 
     // Live run in memory — never clear draft or reconcile against cloud from this effect.
@@ -2956,7 +994,7 @@ const NBAGuessGame = () => {
     let played =
       (gameMode === 'daily' ? dailyAlreadyPlayed : ballKnowledgeDailyAlreadyPlayed) &&
       !(todayIsRevealOnly && draftMidGame && d?.dailyNumber === activeDailyNumber);
-    // Mid-game sign-in: cloud row may be stale (short history, or bogus win) vs this tab's draft.
+    // A saved completion row may be stale (shorter history) vs this tab's draft.
     if (
       played &&
       draftMidGame &&
@@ -3026,14 +1064,12 @@ const NBAGuessGame = () => {
 
     void fetchDailyCeilingRef.current?.();
   }, [
-    identityInitialized,
     gameMode,
     activeDailyNumber,
     activeDailyIndex,
     dailyAlreadyPlayed,
     ballKnowledgeDailyAlreadyPlayed,
     todayDailyIndex,
-    authSession?.user?.id,
     dailyCompletions,
     ballKnowledgeDailyCompletions,
     clearInProgressDraftStorage,
@@ -3060,7 +1096,7 @@ const NBAGuessGame = () => {
       Array.isArray(draftForCompletion.guessHistory) &&
       draftForCompletion.guessHistory.length > 0;
 
-    // Mid-game sign-in: hydrate may mark today "played" from a stale/short cloud row — still in-progress
+    // A stale/short saved row may mark today "played" — still in-progress
     // if this tab (or draft) has more guesses than that row, or if a local draft exists before restore runs.
     const inProgress =
       !cloudSaysWon &&
@@ -3170,111 +1206,10 @@ const NBAGuessGame = () => {
     ballKnowledgeDailyAlreadyPlayed,
     dailyCompletions,
     ballKnowledgeDailyCompletions,
-    authSession?.user?.id,
-    cloudHydrateTick,
     guessHistory.length,
     gameWon,
     showAnswer,
   ]);
-
-  // After a win (or when viewing a completed daily), show global average guesses for this daily (if available).
-  // Do not gate on targetPlayer — desktop often hydrates completion state before the answer string is restored.
-  useEffect(() => {
-    if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
-    if (!gameWon && !showAnswer && !dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed) return;
-    let cancelled = false;
-    let intervalId = null;
-    const modeKey = gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily';
-    const completionNow =
-      gameMode === 'daily'
-        ? dailyCompletions[String(activeDailyNumber)]
-        : ballKnowledgeDailyCompletions[String(activeDailyNumber)];
-    const finishedGuesses =
-      typeof completionNow?.guesses === 'number'
-        ? completionNow.guesses
-        : (typeof guessCount === 'number' && guessCount > 0 ? guessCount : null);
-
-    const fetchAndApply = async ({ forceRefresh, withLoading }) => {
-      if (cancelled) return;
-      // Allow forced refreshes (poll / post-save) to run even if a soft refresh is in flight.
-      if (postWinGlobalAvgInFlightRef.current && !forceRefresh) return;
-
-      const reqId = ++postWinGlobalAvgReqIdRef.current;
-      postWinGlobalAvgInFlightRef.current = true;
-      if (withLoading) setPostWinGlobalDailyAverageLoading(true);
-
-      try {
-        const [result, pct] = await Promise.all([
-          fetchGlobalDailyAverage({
-            mode: modeKey,
-            dailyNumber: activeDailyNumber,
-            forceRefresh,
-          }),
-          fetchDailyGuessPercentile({
-            mode: modeKey,
-            dailyNumber: activeDailyNumber,
-            guesses: finishedGuesses,
-          }),
-        ]);
-        if (cancelled) return;
-        // Ignore late/stale results when active daily changes.
-        if (reqId !== postWinGlobalAvgReqIdRef.current) return;
-        setPostWinGlobalDailyAverage(result);
-        setPostWinGuessPercentile(pct);
-      } catch {
-        if (cancelled) return;
-        if (reqId !== postWinGlobalAvgReqIdRef.current) return;
-        setPostWinGlobalDailyAverage(null);
-        setPostWinGuessPercentile(null);
-      } finally {
-        postWinGlobalAvgInFlightRef.current = false;
-        if (!cancelled && withLoading) setPostWinGlobalDailyAverageLoading(false);
-      }
-    };
-
-    // Apply cached value synchronously so the UI updates immediately.
-    const freshCached = readCachedGlobalDailyAverage({ mode: modeKey, dailyNumber: activeDailyNumber, allowStale: false });
-    const staleCached = freshCached ?? readCachedGlobalDailyAverage({ mode: modeKey, dailyNumber: activeDailyNumber, allowStale: true });
-    if (staleCached != null) {
-      setPostWinGlobalDailyAverage(staleCached);
-      setPostWinGlobalDailyAverageLoading(false);
-      void fetchAndApply({ forceRefresh: false, withLoading: false });
-    } else {
-      // No cache: fetch now with loading state.
-      void fetchAndApply({ forceRefresh: false, withLoading: true });
-    }
-
-    // Poll occasionally while the user is on the end screen.
-    // Slower polling + single-flight makes it much less likely to feel "messed up".
-    intervalId = setInterval(() => {
-      void fetchAndApply({ forceRefresh: true, withLoading: false });
-    }, 45 * 1000);
-
-    return () => {
-      cancelled = true;
-      if (intervalId) clearInterval(intervalId);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameWon, showAnswer, dailyAlreadyPlayed, ballKnowledgeDailyAlreadyPlayed, gameMode, activeDailyNumber, dailyCompletions, ballKnowledgeDailyCompletions, guessCount]);
-
-  // Prefetch global average for the active daily so end-screen can render instantly.
-  useEffect(() => {
-    if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
-    const modeKey = gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily';
-    void fetchGlobalDailyAverage({ mode: modeKey, dailyNumber: activeDailyNumber, forceRefresh: false });
-  }, [gameMode, activeDailyNumber]);
-
-  // After sign-in, warm global-average cache right away for both daily modes.
-  useEffect(() => {
-    if (!authSession?.user?.id) return;
-    void fetchGlobalDailyAverage({ mode: 'daily', dailyNumber: activeDailyNumber, forceRefresh: false });
-    void fetchGlobalDailyAverage({ mode: 'hardcore', dailyNumber: activeDailyNumber, forceRefresh: false });
-  }, [authSession?.user?.id, activeDailyNumber]);
-
-  useEffect(() => {
-    if (!showLeaderboards) return;
-    void loadLeaderboards(leaderboardMode, { force: true });
-  }, [showLeaderboards, leaderboardMode, loadLeaderboards]);
 
   // Auto-dismiss confetti after a win.
   useEffect(() => {
@@ -3853,10 +1788,6 @@ const NBAGuessGame = () => {
                   localStorage.setItem(DAILY_COMPLETIONS_KEY, JSON.stringify(next));
                 } catch {}
                 clearInProgressDraftStorage();
-                submitCompletionToCloud(
-                  { mode: 'daily', dailyNumber: activeDailyNumber, date: dateStr, answer: answerToStore, guesses: newCount, won: true, guessHistory: fullHistory, top5: top5ToStore },
-                  { uiNotify: true }
-                );
               }
             } else if (gameMode === 'ballKnowledgeDaily') {
               const dateStr = isPastDailySelected
@@ -3876,10 +1807,6 @@ const NBAGuessGame = () => {
                   localStorage.setItem(BALL_KNOWLEDGE_DAILY_KEY, JSON.stringify(next));
                 } catch {}
                 clearInProgressDraftStorage();
-                submitCompletionToCloud(
-                  { mode: 'hardcore', dailyNumber: activeDailyNumber, date: dateStr, answer: answerToStore, guesses: newCount, won: true, guessHistory: fullHistory, top5: top5ToStore },
-                  { uiNotify: true }
-                );
               }
             }
           }
@@ -3978,10 +1905,6 @@ const NBAGuessGame = () => {
           localStorage.setItem(DAILY_COMPLETIONS_KEY, JSON.stringify(next));
         } catch {}
         clearInProgressDraftStorage();
-        submitCompletionToCloud(
-          { mode: 'daily', dailyNumber: activeDailyNumber, date: dateStr, answer: answerToStore, guesses: guessCount, won: false, guessHistory: history, top5: top5Now || [] },
-          { uiNotify: true }
-        );
       }
     } else if (gameMode === 'ballKnowledgeDaily') {
       const dateStr = isPastDailySelected
@@ -4000,10 +1923,6 @@ const NBAGuessGame = () => {
           localStorage.setItem(BALL_KNOWLEDGE_DAILY_KEY, JSON.stringify(next));
         } catch {}
         clearInProgressDraftStorage();
-        submitCompletionToCloud(
-          { mode: 'hardcore', dailyNumber: activeDailyNumber, date: dateStr, answer: answerToStore, guesses: guessCount, won: false, guessHistory: history, top5: top5Now || [] },
-          { uiNotify: true }
-        );
       }
     }
     setLoading(false);
@@ -4340,7 +2259,7 @@ const NBAGuessGame = () => {
         <div
           style={{
             position: 'fixed',
-            bottom: accountActivityToast ? '76px' : '20px',
+            bottom: '20px',
             left: '50%',
             transform: 'translateX(-50%)',
             backgroundColor: '#16a34a',
@@ -4358,32 +2277,6 @@ const NBAGuessGame = () => {
           ✅ Share message copied to clipboard
         </div>
       )}
-
-      {accountActivityToast ? (
-        <div
-          role="status"
-          style={{
-            position: 'fixed',
-            bottom: '20px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: accountActivityToast.variant === 'success' ? '#15803d' : '#b91c1c',
-            color: 'white',
-            padding: '12px 20px',
-            borderRadius: '14px',
-            boxShadow: '0 12px 28px rgba(0,0,0,0.45)',
-            fontSize: '0.92rem',
-            fontWeight: 700,
-            zIndex: 61,
-            maxWidth: 'min(420px, calc(100vw - 32px))',
-            textAlign: 'center',
-            lineHeight: 1.35,
-          }}
-        >
-          {accountActivityToast.variant === 'success' ? '✓ ' : '⚠ '}
-          {accountActivityToast.message}
-        </div>
-      ) : null}
 
       {confettiBurstId && <ConfettiBurst key={confettiBurstId} burstId={confettiBurstId} />}
 
@@ -4533,17 +2426,6 @@ const NBAGuessGame = () => {
           </div>
 
           <div className="header-buttons" style={{ marginTop: '2px', marginBottom: '2px' }}>
-            <div className="header-buttons__account-wrap">
-            <button
-              type="button"
-              className={`nm-header-account-btn${authSession?.user ? ' nm-header-account-btn--signed-in' : ''}`}
-              onClick={() => setShowAccountModal(true)}
-              title={authSession?.user ? 'Account & sign out' : 'Sign in (optional) — saves progress across devices'}
-            >
-              <span className="nm-header-account-btn__icon">{authSession?.user ? '✓' : '🔐'}</span>
-              <span className="nm-header-account-btn__label">{authSession?.user ? 'Account' : 'Sign in'}</span>
-            </button>
-            </div>
 
             <div className="header-buttons__tools">
             <button
@@ -4606,29 +2488,6 @@ const NBAGuessGame = () => {
               >
                 <span>🧾</span>
                 <span>{showSecondaryPanel ? 'Hide history panels' : 'Show history panels'}</span>
-              </button>
-            )}
-            {(gameMode === 'daily' || gameMode === 'ballKnowledgeDaily') && (
-              <button
-                onClick={() => {
-                  setLeaderboardMode(gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily');
-                  setShowLeaderboards(true);
-                }}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '10px',
-                  border: '1px solid #4b5563',
-                  backgroundColor: '#111827',
-                  color: '#94a3b8',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <span>🏆</span>
-                <span>Leaderboards</span>
               </button>
             )}
 
@@ -5679,31 +3538,11 @@ const NBAGuessGame = () => {
                     background: 'rgba(15, 23, 42, 0.35)',
                   }}
                 >
-                  <div style={{ color: '#e5e7eb', fontWeight: 700, fontSize: '0.95rem', marginBottom: '8px' }}>☁️ Cloud, streaks, leaderboards</div>
-                  <div style={{ display: 'grid', gap: '6px', color: '#cbd5e1', fontSize: '0.9rem', lineHeight: 1.45 }}>
-                    <div>Sign in to save Daily + Hardcore progress to the cloud (works across devices).</div>
-                    <div>Live streaks only count if you solve on that puzzle&apos;s scheduled ET day.</div>
-                    <div>Use <strong>Stats</strong> for your personal numbers and <strong>Leaderboards</strong> for global rankings.</div>
-                  </div>
-                  <div style={{ marginTop: '6px', color: '#94a3b8', fontSize: '0.82rem' }}>
-                    Gmail note: if your account was made with Google OAuth, use <strong>Continue with Google</strong> (not email/password).
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    border: '1px solid #334155',
-                    background: 'rgba(15, 23, 42, 0.35)',
-                  }}
-                >
                   <div style={{ color: '#e5e7eb', fontWeight: 700, fontSize: '0.95rem', marginBottom: '8px' }}>🎁 Rewards & Social</div>
                   <div style={{ display: 'grid', gap: '6px', color: '#cbd5e1', fontSize: '0.9rem', lineHeight: 1.45 }}>
                     <div><strong>Streak rewards:</strong> earn badge unlocks at 3 / 7 / 14 / 30-day streaks.</div>
-                    <div><strong>Post-game insights:</strong> quick summary of trend, best jump, and performance vs daily average.</div>
+                    <div><strong>Post-game insights:</strong> quick summary of trend and best jump.</div>
                     <div><strong>Share cards:</strong> use Share or Export Card to post your result with puzzle # and progress chart.</div>
-                    <div><strong>Friend codes:</strong> add codes in Leaderboards to track a private friends ranking.</div>
                   </div>
                   <div style={{ marginTop: '6px', color: '#94a3b8', fontSize: '0.82rem' }}>
                     These features are optional extras; core gameplay is unchanged.
@@ -5974,293 +3813,6 @@ const NBAGuessGame = () => {
           </div>
         )}
 
-        {/* Leaderboards Modal */}
-        {showLeaderboards && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Leaderboards"
-            className="nm-lb-overlay"
-            onPointerDown={(e) => {
-              leaderboardBackdropPointerDownRef.current = e.target === e.currentTarget;
-            }}
-            onClick={(e) => {
-              if (e.target !== e.currentTarget || !leaderboardBackdropPointerDownRef.current) {
-                leaderboardBackdropPointerDownRef.current = false;
-                return;
-              }
-              leaderboardBackdropPointerDownRef.current = false;
-              setShowLeaderboards(false);
-            }}
-          >
-            <div className="nm-lb-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="nm-lb-modal__header">
-                <h2 className="nm-lb-modal__title">Leaderboards</h2>
-                <button
-                  type="button"
-                  className="nm-lb-modal__close"
-                  onClick={() => setShowLeaderboards(false)}
-                  aria-label="Close leaderboards"
-                >
-                  ×
-                </button>
-              </div>
-
-              <div className="nm-lb-toolbar">
-                {[
-                  { id: 'daily', label: 'Daily' },
-                  { id: 'hardcore', label: 'Hardcore' },
-                ].map((opt) => {
-                  const active = leaderboardMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className={`nm-lb-toolbar__tab${active ? ' nm-lb-toolbar__tab--active' : ''}`}
-                      onClick={() => setLeaderboardMode(opt.id)}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="nm-lb-toolbar__refresh"
-                  onClick={() => void loadLeaderboards(leaderboardMode, { force: true })}
-                >
-                  Refresh
-                </button>
-              </div>
-
-              <div style={{ marginBottom: '10px', padding: '10px', borderRadius: '10px', border: '1px solid rgba(100,116,139,0.45)', background: 'rgba(15,23,42,0.45)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '8px' }}>
-                  <div style={{ color: '#e2e8f0', fontWeight: 800, fontSize: '0.9rem' }}>Friends mini-leaderboard</div>
-                  <div style={{ color: '#93c5fd', fontSize: '0.8rem', fontWeight: 700 }}>
-                    Your code: {toFriendCode(authSession?.user?.id || anonId) || 'Sign in to get a stable code'}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    value={friendCodeInput}
-                    onChange={(e) => setFriendCodeInput(String(e.target.value || '').toUpperCase())}
-                    placeholder="Add friend code (NBM-XXXX)"
-                    style={{
-                      flex: '1 1 220px',
-                      minWidth: '200px',
-                      background: '#0b1220',
-                      border: '1px solid #334155',
-                      borderRadius: '8px',
-                      color: '#e2e8f0',
-                      padding: '8px 10px',
-                      fontSize: '0.85rem',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = String(friendCodeInput || '').trim().toUpperCase();
-                      if (!/^NBM-[A-Z0-9]{4,10}$/.test(next)) return;
-                      persistFriendCodes([...(friendCodes || []), next]);
-                      setFriendCodeInput('');
-                    }}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(59,130,246,0.45)',
-                      background: 'rgba(30,64,175,0.35)',
-                      color: '#dbeafe',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Add
-                  </button>
-                </div>
-                {friendCodes.length > 0 ? (
-                  <div style={{ marginTop: '8px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {friendCodes.map((code) => (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => persistFriendCodes(friendCodes.filter((c) => c !== code))}
-                        title="Remove friend code"
-                        style={{
-                          borderRadius: '999px',
-                          border: '1px solid rgba(148,163,184,0.4)',
-                          background: 'rgba(30,41,59,0.7)',
-                          color: '#cbd5e1',
-                          padding: '4px 10px',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {code} ×
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {friendCodes.length === 0 ? (
-                  <div style={{ marginTop: '8px', color: '#94a3b8', fontSize: '0.78rem' }}>
-                    Add at least one friend code to unlock your private friends ranking.
-                  </div>
-                ) : null}
-              </div>
-
-              {leaderboardLoading && !leaderboardData ? (
-                <div className="nm-lb-loading">Loading leaderboards…</div>
-              ) : leaderboardError ? (
-                <div className="nm-lb-error">{leaderboardError}</div>
-              ) : (
-                <div className="nm-lb-sections">
-                  {(() => {
-                    const rows = Array.isArray(leaderboardData?.entries) ? leaderboardData.entries : [];
-                    const codeSet = new Set(friendCodes);
-                    const myCode = toFriendCode(authSession?.user?.id || anonId);
-                    const friends = rows
-                      .filter((r) => codeSet.has(toFriendCode(r?.userId)))
-                      .sort((a, b) => {
-                        if ((b?.wins ?? 0) !== (a?.wins ?? 0)) return (b?.wins ?? 0) - (a?.wins ?? 0);
-                        const aa = Number.isFinite(Number(a?.avgGuesses)) ? Number(a.avgGuesses) : Infinity;
-                        const bb = Number.isFinite(Number(b?.avgGuesses)) ? Number(b.avgGuesses) : Infinity;
-                        return aa - bb;
-                      })
-                      .slice(0, 10);
-                    const myFriendRank =
-                      myCode && friends.length > 0
-                        ? friends.findIndex((r) => toFriendCode(r?.userId) === myCode) + 1
-                        : 0;
-                    if (friends.length === 0) {
-                      return (
-                        <section className="nm-lb-section">
-                          <div className="nm-lb-section__header">
-                            <h3 className="nm-lb-section__title">Friends</h3>
-                            <p className="nm-lb-section__subtitle">No friend matches yet. Ask friends for their code, then add it above.</p>
-                          </div>
-                        </section>
-                      );
-                    }
-                    return (
-                      <section className="nm-lb-section">
-                        <div className="nm-lb-section__header">
-                          <h3 className="nm-lb-section__title">Friends</h3>
-                          <p className="nm-lb-section__subtitle">
-                            Private ranking from your saved friend codes.
-                            {myFriendRank > 0 ? ` Your rank: #${myFriendRank}.` : ''}
-                          </p>
-                        </div>
-                        <ol className="nm-lb-list">
-                          {friends.map((entry, idx) => (
-                            <li key={`friend-${entry?.userId || idx}`} className="nm-lb-item">
-                              <span className="nm-lb-item__rank">#{idx + 1}</span>
-                              <div className="nm-lb-item__main">
-                                <div className="nm-lb-item__name">{entry?.user || 'Player'}</div>
-                                <div className="nm-lb-item__meta">{entry?.wins ?? 0} wins · {entry?.avgGuesses ?? '—'} avg</div>
-                              </div>
-                            </li>
-                          ))}
-                        </ol>
-                      </section>
-                    );
-                  })()}
-                  {[
-                    {
-                      id: 'wins',
-                      title: 'Most wins',
-                      subtitle: 'Ranked by total wins, then lower avg guesses, then best streak.',
-                      rows: Array.isArray(leaderboardData?.wins) ? leaderboardData.wins : [],
-                      metric: (e) => `${e?.wins ?? 0} wins`,
-                      extra: (e) => (Number.isFinite(Number(e?.avgGuesses)) ? `${Number(e.avgGuesses).toFixed(2)} avg guesses` : '—'),
-                    },
-                    {
-                      id: 'streaks',
-                      title: 'Streaks',
-                      subtitle:
-                        "Wins only (reveals don't count). Best = longest run of consecutive winning puzzle numbers. Active = your current winning run through the latest daily you actually won.",
-                      rows: Array.isArray(leaderboardData?.streaks) ? leaderboardData.streaks : [],
-                      metric: (e) => `Best ${e?.maxStreak ?? 0}`,
-                      extra: (e) => `Active ${e?.currentStreak ?? 0}`,
-                    },
-                    {
-                      id: 'completed',
-                      title: 'Most days played',
-                      subtitle: 'Any finish (win or reveal) counts as a completed day.',
-                      rows: Array.isArray(leaderboardData?.completed) ? leaderboardData.completed : [],
-                      metric: (e) => `${e?.completions ?? 0} days`,
-                      extra: (e) => `${e?.wins ?? 0} wins`,
-                    },
-                    {
-                      id: 'guesses',
-                      title: 'Most guesses',
-                      subtitle: 'Total guesses across all your daily attempts in this window.',
-                      rows: Array.isArray(leaderboardData?.guesses) ? leaderboardData.guesses : [],
-                      metric: (e) => `${e?.totalGuessesAll ?? 0} guesses`,
-                      extra: (e) => `${e?.wins ?? 0} wins`,
-                    },
-                  ].map((section) => {
-                    const lbSessionUid = authSession?.user?.id
-                      ? String(authSession.user.id).trim().toLowerCase()
-                      : '';
-                    return (
-                    <div key={section.id} className="nm-lb-card">
-                      <div className="nm-lb-card__head">
-                        <div className="nm-lb-card__title">{section.title}</div>
-                        <div className="nm-lb-card__sub">{section.subtitle}</div>
-                      </div>
-                      {section.rows.length ? (
-                        <div className="nm-lb-rows">
-                          {section.rows.map((entry, idx) => {
-                            const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : null;
-                            const rankLabel = medal || `#${idx + 1}`;
-                            const rowUid = String(entry?.userId || '').trim().toLowerCase();
-                            const isYou = !!lbSessionUid && !!rowUid && rowUid === lbSessionUid;
-                            return (
-                              <div
-                                key={`${section.id}-${entry?.userId || entry?.user || idx}`}
-                                className={`nm-lb-row${idx < 3 ? ` nm-lb-row--podium nm-lb-row--podium-${idx + 1}` : ''}${
-                                  isYou ? ' nm-lb-row--you' : ''
-                                }`}
-                              >
-                                <div
-                                  className="nm-lb-row__rank"
-                                  aria-label={medal ? `Rank ${idx + 1}` : `Rank ${idx + 1}`}
-                                >
-                                  {rankLabel}
-                                </div>
-                                <div className="nm-lb-row__main">
-                                  <div className="nm-lb-row__name">
-                                    {entry?.verified ? '✓ ' : ''}
-                                    {entry?.user || 'Player'}
-                                    {isYou ? (
-                                      <span className="nm-lb-row__you-badge" aria-label="Your account">
-                                        You
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                  <div className="nm-lb-row__meta">{section.extra(entry)}</div>
-                                </div>
-                                <div className="nm-lb-row__stat">{section.metric(entry)}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="nm-lb-empty">No entries yet.</div>
-                      )}
-                    </div>
-                    );
-                  })}
-                </div>
-              )}
-              <p className="nm-lb-foot">
-                Puzzle days 1–{leaderboardData?.todayDailyNumber ?? '—'} · &quot;Days played&quot; counts a win or a
-                reveal; streaks count wins only (consecutive puzzle numbers, not calendar dates).
-              </p>
-            </div>
-          </div>
-        )}
-
         {/* More games / About modal */}
         {showMoreGames && (
           <div
@@ -6384,439 +3936,6 @@ const NBAGuessGame = () => {
           </div>
         )}
 
-        {showAccountModal && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Account"
-            onPointerDown={(e) => {
-              accountModalBackdropPointerDownRef.current = e.target === e.currentTarget;
-            }}
-            onClick={(e) => {
-              if (e.target !== e.currentTarget || !accountModalBackdropPointerDownRef.current) {
-                accountModalBackdropPointerDownRef.current = false;
-                return;
-              }
-              accountModalBackdropPointerDownRef.current = false;
-              setShowForgotPassword(false);
-              setShowAccountModal(false);
-            }}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15,23,42,0.88)',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'center',
-              zIndex: 55,
-              padding: 'max(10px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom))',
-              overflowY: 'auto',
-            }}
-          >
-            <div
-              className="nm-account-modal"
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                width: '100%',
-                maxWidth: '420px',
-                maxHeight: 'calc(100dvh - max(10px, env(safe-area-inset-top)) - max(14px, env(safe-area-inset-bottom)))',
-                overflowY: 'auto',
-                background: 'linear-gradient(135deg, #0f172a, #1e293b)',
-                borderRadius: '16px',
-                padding: '22px',
-                // Give extra room for the soft keyboard / safe-area inset.
-                paddingBottom: 'max(22px, env(safe-area-inset-bottom))',
-                border: '1px solid #334155',
-                boxShadow: '0 25px 50px -12px rgba(0,0,0,0.75)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  marginBottom: '18px',
-                }}
-              >
-                <div>
-                  <h2 className="nm-account-modal__title">
-                    {passwordRecoveryMode && authSession?.user
-                      ? 'Set a new password'
-                      : authSession?.user
-                        ? 'Your account'
-                        : 'Sign in'}
-                  </h2>
-                  <div style={{ color: '#94a3b8', fontWeight: 700, fontSize: '0.8rem', marginTop: '4px' }}>
-                    {passwordRecoveryMode && authSession?.user
-                      ? 'Reset link'
-                      : authSession?.user
-                        ? 'Signed in'
-                        : 'Optional — play as guest anytime'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgotPassword(false);
-                    setShowAccountModal(false);
-                  }}
-                  style={{
-                    border: 'none',
-                    background: 'rgba(15,23,42,0.65)',
-                    color: '#9ca3af',
-                    cursor: 'pointer',
-                    fontSize: '22px',
-                    lineHeight: 1,
-                    padding: '2px 10px',
-                    borderRadius: '999px',
-                  }}
-                  aria-label="Close account dialog"
-                >
-                  ×
-                </button>
-              </div>
-
-              {passwordRecoveryMode && authSession?.user ? (
-                <div style={{ display: 'grid', gap: '14px' }}>
-                  <p className="nm-account-modal__lede" style={{ marginBottom: 0 }}>
-                    Pick a new password for <strong style={{ color: '#e2e8f0' }}>{authSession.user.email}</strong>.
-                  </p>
-                  <div className="nm-account-modal__field">
-                    <label className="nm-account-modal__label" htmlFor="nm-recovery-pw1">
-                      New password
-                    </label>
-                    <input
-                      id="nm-recovery-pw1"
-                      className="nm-account-modal__input"
-                      value={newRecoveryPassword}
-                      onChange={(e) => setNewRecoveryPassword(e.target.value)}
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="At least 6 characters"
-                    />
-                  </div>
-                  <div className="nm-account-modal__field">
-                    <label className="nm-account-modal__label" htmlFor="nm-recovery-pw2">
-                      Confirm password
-                    </label>
-                    <input
-                      id="nm-recovery-pw2"
-                      className="nm-account-modal__input"
-                      value={newRecoveryPassword2}
-                      onChange={(e) => setNewRecoveryPassword2(e.target.value)}
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="Repeat password"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRecoverySetPassword}
-                    disabled={recoveryBusy}
-                    style={{
-                      padding: '12px 16px',
-                      borderRadius: '12px',
-                      border: 'none',
-                      backgroundColor: '#22c55e',
-                      color: 'white',
-                      fontWeight: 900,
-                      cursor: recoveryBusy ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    {recoveryBusy ? 'Saving…' : 'Save new password'}
-                  </button>
-                  <button type="button" className="nm-account-modal__link-btn" onClick={handleSignOut}>
-                    Cancel and sign out
-                  </button>
-                  {authError ? <div style={{ color: '#fecaca', fontSize: '0.9rem' }}>{authError}</div> : null}
-                  {authNotice && !authError ? (
-                    <div style={{ color: '#bbf7d0', fontSize: '0.9rem' }}>{authNotice}</div>
-                  ) : null}
-                </div>
-              ) : authLoading ? (
-                <div style={{ color: '#94a3b8', fontSize: '0.95rem' }}>One moment…</div>
-              ) : authSession?.user ? (
-                <div style={{ display: 'grid', gap: '14px' }}>
-                  <p className="nm-account-modal__lede" style={{ marginBottom: 0 }}>
-                    <strong style={{ color: '#bbf7d0' }}>{safeAccountDisplayName || authSession.user.email}</strong>
-                    <span style={{ color: '#64748b' }}> · </span>
-                    <span style={{ color: '#94a3b8' }}>{authSession.user.email}</span>
-                  </p>
-
-                  <div className="nm-account-modal__field">
-                    <div className="nm-account-modal__section-title">Display name</div>
-                    <input
-                      className="nm-account-modal__input"
-                      value={safeAccountDisplayName}
-                      onChange={(e) => {
-                        setProfileSaveUi((u) => (u === 'saved' ? 'idle' : u));
-                        setAccountDisplayName(e.target.value);
-                      }}
-                      placeholder="How you appear on leaderboards"
-                    />
-                    <p className="nm-account-modal__muted" style={{ marginTop: '6px' }}>
-                      Saved to your account in the cloud. Use a name you are okay showing on public leaderboards.
-                    </p>
-                  </div>
-
-                  {accountSaving ? (
-                    <p className="nm-account-modal__muted" style={{ marginTop: '-6px' }}>
-                      Syncing account details...
-                    </p>
-                  ) : null}
-
-                  <p className="nm-account-modal__muted" style={{ marginTop: accountSaving ? 0 : '-6px' }}>
-                    Cloud saves happen when you finish a <strong>Daily</strong> or <strong>Hardcore Daily</strong> (win or reveal).
-                    Other modes are local-only.
-                  </p>
-
-                  {supabaseDebug?.lastSubmitOk === false ? (
-                    <div className="nm-account-modal__notice nm-account-modal__notice--error">
-                      Cloud save failed: {supabaseDebug?.lastError || 'Unknown error'}
-                    </div>
-                  ) : null}
-
-                  <div className="nm-account-modal__row">
-                    <button
-                      type="button"
-                      onClick={handleForceRefreshCloud}
-                      disabled={accountSaving}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1px solid rgba(148, 163, 184, 0.55)',
-                        backgroundColor: 'rgba(148, 163, 184, 0.10)',
-                        color: '#e2e8f0',
-                        fontWeight: 900,
-                        cursor: accountSaving ? 'not-allowed' : 'pointer',
-                      }}
-                      title="Force refresh cloud stats (mantle_runs)"
-                    >
-                      Refresh cloud stats
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveDisplayName}
-                      disabled={accountSaving || profileSaveUi === 'saving'}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: 'none',
-                        backgroundColor: profileSaveUi === 'saved' ? '#15803d' : '#3b82f6',
-                        color: 'white',
-                        fontWeight: 900,
-                        cursor: accountSaving || profileSaveUi === 'saving' ? 'not-allowed' : 'pointer',
-                      }}
-                      title="Save your display name to the server"
-                    >
-                      {profileSaveUi === 'saving'
-                        ? 'Saving…'
-                        : profileSaveUi === 'saved'
-                          ? 'Saved ✓'
-                          : 'Save name'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1px solid rgba(248, 113, 113, 0.55)',
-                        backgroundColor: 'rgba(127, 29, 29, 0.22)',
-                        color: '#fecaca',
-                        fontWeight: 900,
-                        cursor: 'pointer',
-                      }}
-                      title="Sign out and use guest mode on this device"
-                    >
-                      Sign out
-                    </button>
-                  </div>
-
-                  {profileSaveUi === 'saved' ? (
-                    <p style={{ color: '#86efac', fontSize: '0.9rem', fontWeight: 700, margin: 0 }}>
-                      Saved — leaderboards will show this name.
-                    </p>
-                  ) : null}
-                  {authError ? <div className="nm-account-modal__notice nm-account-modal__notice--error">{authError}</div> : null}
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <p className="nm-account-modal__lede">
-                    Save your daily progress in the cloud so you can pick up on another browser or device.
-                  </p>
-
-                  {isLikelyGmailAddress(authEmail) ? (
-                    <div
-                      className="nm-account-modal__gmail-block-overlay"
-                      role="alert"
-                      aria-live="assertive"
-                    >
-                      <strong>Gmail — use Google sign-in</strong>
-                      <span>{GMAIL_USE_GOOGLE_ONLY_MSG}</span>
-                    </div>
-                  ) : null}
-
-                  <div className="nm-account-modal__field">
-                    <label className="nm-account-modal__label" htmlFor="nm-auth-email">
-                      Email
-                    </label>
-                    <input
-                      id="nm-auth-email"
-                      className="nm-account-modal__input"
-                      value={authEmail}
-                      onChange={(e) => {
-                        setAuthEmail(e.target.value);
-                        setAuthError('');
-                        setAuthNotice('');
-                      }}
-                      onKeyDown={handleAuthFieldKeyDown}
-                      placeholder="you@example.com"
-                      type="email"
-                      autoComplete="email"
-                    />
-                  </div>
-
-                  <div className="nm-account-modal__field">
-                    <label className="nm-account-modal__label" htmlFor="nm-auth-password">
-                      Password
-                    </label>
-                    <input
-                      id="nm-auth-password"
-                      className="nm-account-modal__input"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      onKeyDown={handleAuthFieldKeyDown}
-                      placeholder="Your password"
-                      type="password"
-                      autoComplete="current-password"
-                    />
-                  </div>
-
-                  <div className="nm-account-modal__row" style={{ marginTop: '6px' }}>
-                    <button
-                      type="button"
-                      onClick={handleSignInWithEmail}
-                      disabled={emailAuthAction !== null || isLikelyGmailAddress(authEmail)}
-                      style={{
-                        padding: '12px 18px',
-                        borderRadius: '12px',
-                        border: 'none',
-                        backgroundColor: '#22c55e',
-                        color: 'white',
-                        fontWeight: 900,
-                        cursor: emailAuthAction !== null ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      {emailAuthAction === 'signin' ? 'Signing in…' : 'Sign in'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSignUpWithEmail}
-                      disabled={emailAuthAction !== null || isLikelyGmailAddress(authEmail)}
-                      style={{
-                        padding: '12px 18px',
-                        borderRadius: '12px',
-                        border: '1px solid rgba(167, 139, 250, 0.55)',
-                        backgroundColor: 'rgba(167, 139, 250, 0.12)',
-                        color: '#ddd6fe',
-                        fontWeight: 900,
-                        cursor: emailAuthAction !== null ? 'not-allowed' : 'pointer',
-                      }}
-                      title="Create an account using email + password"
-                    >
-                      {emailAuthAction === 'signup' ? 'Creating account…' : 'Create account'}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSignInWithGoogle}
-                    disabled={emailAuthAction !== null}
-                    style={{
-                      width: '100%',
-                      marginTop: '6px',
-                      padding: '12px 16px',
-                      borderRadius: '12px',
-                      border: '1px solid rgba(148, 163, 184, 0.55)',
-                      backgroundColor: 'rgba(148, 163, 184, 0.10)',
-                      color: '#e2e8f0',
-                      fontWeight: 900,
-                      cursor: emailAuthAction !== null ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    {emailAuthAction === 'google' ? 'Opening Google…' : 'Continue with Google'}
-                  </button>
-
-                  <div className="nm-account-modal__divider" />
-
-                  <button
-                    type="button"
-                    className="nm-account-modal__link-btn"
-                    style={{ justifySelf: 'start', marginBottom: showForgotPassword ? 8 : 0 }}
-                    onClick={() => setShowForgotPassword((v) => !v)}
-                  >
-                    {showForgotPassword ? 'Hide' : 'Forgot password?'}
-                  </button>
-                  {showForgotPassword ? (
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '12px',
-                        background: 'rgba(15, 23, 42, 0.6)',
-                        border: '1px solid rgba(51, 65, 85, 0.75)',
-                      }}
-                    >
-                      <p className="nm-account-modal__muted" style={{ marginTop: 0 }}>
-                        We will email a link to the address above. Open it on this site to choose a new password. Add this URL in
-                        Supabase → Authentication → URL configuration → Redirect URLs if the email link fails.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleResetPassword}
-                        disabled={emailAuthAction !== null || !authEmail.trim() || isLikelyGmailAddress(authEmail)}
-                        style={{
-                          marginTop: '10px',
-                          padding: '10px 16px',
-                          borderRadius: '12px',
-                          border: '1px solid rgba(59, 130, 246, 0.55)',
-                          backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                          color: '#dbeafe',
-                          fontWeight: 900,
-                          cursor: emailAuthAction !== null || !authEmail.trim() ? 'not-allowed' : 'pointer',
-                        }}
-                      >
-                        {emailAuthAction === 'reset' ? 'Sending…' : 'Email me a reset link'}
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <p className="nm-account-modal__muted">
-                    <button
-                      type="button"
-                      className="nm-account-modal__link-btn"
-                      onClick={handleResendSignupConfirmation}
-                      disabled={emailAuthAction !== null || !authEmail.trim() || isLikelyGmailAddress(authEmail)}
-                    >
-                      {emailAuthAction === 'resend' ? 'Sending…' : 'Resend signup confirmation'}
-                    </button>
-                    <span style={{ color: '#475569' }}> · </span>
-                    <span>if you did not get the first email.</span>
-                  </p>
-
-                  {authError && !isLikelyGmailAddress(authEmail) ? (
-                    <div className="nm-account-modal__notice nm-account-modal__notice--error">{authError}</div>
-                  ) : authNotice ? (
-                    <div className="nm-account-modal__notice nm-account-modal__notice--success">{authNotice}</div>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         <div className="main-layout main-layout--with-history">
           <div className="play-stage">
             {/* Input Section */}
@@ -6858,17 +3977,7 @@ const NBAGuessGame = () => {
                 const historyForInsights = guessHistory.length > 0 ? guessHistory : completionHistory;
                 const insights = computePostGameInsights({
                   history: historyForInsights,
-                  guesses: end.guesses ?? guessCount,
-                  globalAverage: postWinGlobalDailyAverage?.avg,
-                  percentileVsAverage: postWinGuessPercentile,
                 });
-                const difficultyBadge = (() => {
-                  const avg = Number(postWinGlobalDailyAverage?.avg);
-                  if (!Number.isFinite(avg)) return null;
-                  if (avg <= 5) return 'Easy';
-                  if (avg <= 8) return 'Medium';
-                  return 'Hard';
-                })();
                 const modeStats = computeDailyStats(
                   gameMode === 'ballKnowledgeDaily' ? ballKnowledgeDailyCompletions : dailyCompletions,
                   todayDailyIndex
@@ -6916,24 +4025,6 @@ const NBAGuessGame = () => {
                         </p>
                       )}
 
-                      {(gameMode === 'daily' || gameMode === 'ballKnowledgeDaily') &&
-                        (end.state === 'won' || end.state === 'revealed') && (
-                        <div style={{ marginTop: '10px', fontSize: '0.95rem', opacity: 0.95, color: 'white' }}>
-                          {postWinGlobalDailyAverageLoading ? (
-                            <span>Fetching global daily average…</span>
-                          ) : postWinGlobalDailyAverage?.avg != null ? (
-                            <span>
-                              Global daily average: <strong>{Number(postWinGlobalDailyAverage.avg).toFixed(2)}</strong> guesses
-                              {postWinGlobalDailyAverage?.wins != null ? (
-                                <span style={{ opacity: 0.9 }}> ({postWinGlobalDailyAverage.wins} win{postWinGlobalDailyAverage.wins === 1 ? '' : 's'})</span>
-                              ) : null}
-                            </span>
-                          ) : (
-                            <span style={{ opacity: 0.9 }}>Global daily average: —</span>
-                          )}
-                        </div>
-                      )}
-
                       {insights ? (
                         <div
                           style={{
@@ -6947,7 +4038,6 @@ const NBAGuessGame = () => {
                           <div style={{ color: '#bfdbfe', fontSize: '0.8rem', fontWeight: 800 }}>
                             Insights: Trend <strong>{insights.trendDelta >= 0 ? '+' : ''}{insights.trendDelta}</strong>
                             {' · '}Best leap <strong>+{insights.bestLeap}</strong>{insights.bestLeapAt ? ` (G${insights.bestLeapAt})` : ''}
-                            {' · '}Vs avg <strong>{insights.percentileVsAverage == null ? '—' : `${insights.percentileVsAverage}th pct`}</strong>
                           </div>
                         </div>
                       ) : null}
@@ -6957,7 +4047,6 @@ const NBAGuessGame = () => {
                           <span>Daily recap:</span>
                           <span><strong>{end.guesses ?? guessCount}</strong> guesses</span>
                           {insights ? <span>best leap <strong>+{insights.bestLeap}</strong></span> : null}
-                          {difficultyBadge ? <span>difficulty <strong>{difficultyBadge}</strong></span> : null}
                         </div>
                       ) : null}
                     </div>
@@ -7023,25 +4112,6 @@ const NBAGuessGame = () => {
                             🖼️ Export Card
                           </button>
                         </>
-                      )}
-                      {(gameMode === 'daily' || gameMode === 'ballKnowledgeDaily') && !authLoading && !authSession?.user && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAccountModal(true)}
-                          className="nm-sign-in-save-btn"
-                          style={{
-                            padding: '10px 16px',
-                            borderRadius: '8px',
-                            border: '1px solid rgba(255, 255, 255, 0.42)',
-                            backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                            color: '#f8fafc',
-                            fontWeight: '800',
-                            cursor: 'pointer',
-                            fontSize: '0.9rem',
-                          }}
-                        >
-                          Sign in to save
-                        </button>
                       )}
                     </div>
 

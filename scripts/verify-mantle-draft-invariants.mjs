@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Stress-tests merge helpers used for mid-game sign-in / cloud hydrate.
+ * Stress-tests merge helpers for saved Daily/Hardcore completion entries.
  * Run: npm run verify:draft
  *
  * Not a browser E2E — it proves pickBetter + guessCount invariants 1e6 times.
@@ -23,7 +23,7 @@ const entry = (overrides) => ({
   ...overrides,
 });
 
-// --- Explicit scenarios (mid-game sign-in / stale cloud) ---
+// --- Explicit scenarios (stale saved entries) ---
 
 // Both losses: longer guess history must win
 {

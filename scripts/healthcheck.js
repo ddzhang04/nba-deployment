@@ -14,7 +14,6 @@ const BASE_URL = (process.env.HEALTHCHECK_BASE_URL || 'https://nba-deployment.ve
 const API_BASE = (process.env.HEALTHCHECK_API_BASE_URL || `${BASE_URL}/api`).replace(/\/+$/, '');
 const TIMEOUT_MS = Number(process.env.HEALTHCHECK_TIMEOUT_MS || 20000);
 const RETRIES = Number(process.env.HEALTHCHECK_RETRIES || 2);
-const STRICT_SUPABASE = process.env.HEALTHCHECK_STRICT_SUPABASE === '1';
 const TRANSIENT_HTTP_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 async function getTodayDailyNumber() {
@@ -100,22 +99,6 @@ async function assertHomePage() {
   }
 }
 
-async function assertLeaderboard() {
-  const url = `${API_BASE}/leaderboard?mode=daily&limit=10`;
-  const body = await fetchJsonWithRetry(url);
-  if (!body || typeof body !== 'object') throw new Error('Leaderboard payload not an object');
-  if (!Array.isArray(body.entries)) throw new Error('Leaderboard payload missing entries[]');
-  if (!Number.isFinite(body.dailyNumber)) throw new Error('Leaderboard payload missing dailyNumber');
-}
-
-async function assertProfile() {
-  const url = `${API_BASE}/profile?mode=daily&anon_id=healthcheck`;
-  const body = await fetchJsonWithRetry(url);
-  if (!body || typeof body !== 'object') throw new Error('Profile payload not an object');
-  if (!Number.isFinite(body.todayDailyNumber)) throw new Error('Profile payload missing todayDailyNumber');
-  if (!Array.isArray(body.recent)) throw new Error('Profile payload missing recent[]');
-}
-
 async function assertCeiling() {
   const todayDailyNumber = await getTodayDailyNumber();
   const url = `${API_BASE}/ceiling`;
@@ -161,25 +144,9 @@ async function main() {
   console.log(`Healthcheck base: ${BASE_URL}`);
   console.log(`Healthcheck api : ${API_BASE}`);
   await runCheck('homepage', assertHomePage);
-  // Gameplay-critical checks: don't rely on Supabase service-role env vars.
   await runCheck('ceiling', assertCeiling);
   await runCheck('reveal', assertReveal);
 
-  // Optional: Supabase-powered UI helpers. If service-role env vars aren't configured,
-  // these endpoints can 500 without affecting gameplay.
-  try {
-    await runCheck('leaderboard', assertLeaderboard);
-  } catch (e) {
-    if (STRICT_SUPABASE) throw e;
-    console.warn('WARN leaderboard healthcheck:', e?.message || e);
-  }
-
-  try {
-    await runCheck('profile', assertProfile);
-  } catch (e) {
-    if (STRICT_SUPABASE) throw e;
-    console.warn('WARN profile healthcheck:', e?.message || e);
-  }
   console.log(`Healthcheck passed (${Date.now() - started}ms)`);
 }
 
