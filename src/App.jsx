@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import './NBAGuessGame.css'; // Import the CSS file
 import './theme-modern.css';
+import './ui/polish.css';
+import { FloatingTip, MotionLayer, ResultsModal, ToastStack } from './ui/Polish';
+import { BREAKDOWN_TIPS, useToasts } from './ui/polishHelpers';
 import { isAllStarPlayerName, normalizePlayerName } from './data/allStarPlayers';
 import { DAILY_PLAYERS, getISODateForDailyIndexFromEpoch, getDailyPuzzleDayIndex } from './data/dailyPlayers';
 import { BALL_KNOWLEDGE_DAILY_PLAYERS } from './data/ballKnowledgeDailyPlayers';
@@ -148,7 +151,7 @@ const getPastDailyStatusLabel = (entry) => {
       : 'in progress';
   }
   if (entry?.won !== false) return `✓ ${entry?.guesses ?? '?'} guesses`;
-  return '— revealed';
+  return 'revealed';
 };
 
 const STREAK_REWARD_TIERS = [
@@ -236,7 +239,8 @@ const NBAGuessGame = () => {
   const [showStats, setShowStats] = useState(false);
   const [showSecondaryPanel, setShowSecondaryPanel] = useState(false);
   const [showMoreGames, setShowMoreGames] = useState(false);
-  const [showCopyToast, setShowCopyToast] = useState(false);
+  const { toasts, pushToast, dismissToast } = useToasts();
+  const [showResultsModal, setShowResultsModal] = useState(false);
   const [playerImagesMap, setPlayerImagesMap] = useState({}); // normalized key -> { id, imageUrl }
   const [targetMaxSimilar, setTargetMaxSimilar] = useState(null);
   const [prefetchedTargetTop5, setPrefetchedTargetTop5] = useState([]); // top_5 for current target (prefetched)
@@ -329,6 +333,7 @@ const NBAGuessGame = () => {
         const res = await fetchWithTimeout(url, options, timeoutMs);
         if (!res.ok) {
           let detail = '';
+          const finalStatus = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
           try {
             const body = await res.json();
             const err = body?.error ? String(body.error) : '';
@@ -340,12 +345,15 @@ const NBAGuessGame = () => {
               detail = await res.text();
             } catch {}
           }
-          throw new Error(detail ? `HTTP ${res.status}: ${detail}` : `HTTP ${res.status}`);
+          const httpErr = new Error(detail ? `HTTP ${res.status}: ${detail}` : `HTTP ${res.status}`);
+          httpErr.status = res.status;
+          httpErr.final = finalStatus;
+          throw httpErr;
         }
         return await res.json();
       } catch (e) {
         lastErr = e;
-        if (attempt < retries) {
+        if (attempt < retries && !e?.final) {
           await sleep(retryDelayMs);
           continue;
         }
@@ -1713,7 +1721,11 @@ const NBAGuessGame = () => {
   fetchDailyCeilingRef.current = fetchDailyCeiling;
 
   const makeGuess = async () => {
-    if (!guess.trim()) return;
+    if (!guess.trim()) {
+      pushToast('Type a player name first.', 'info', 2000);
+      triggerInputShake();
+      return;
+    }
     setShowSuggestions(false);
     setSuggestions([]);
     setSelectedSuggestionIndex(-1);
@@ -1767,6 +1779,8 @@ const NBAGuessGame = () => {
           if (score === 100) {
             setGameWon(true);
             setConfettiBurstId(Date.now());
+            // Let the confetti land for a beat before the results popup slides in.
+            setTimeout(() => setShowResultsModal(true), 1100);
             const canUsePrefetchedTop5 =
               prefetchedTargetTop5For === targetPlayer && Array.isArray(prefetchedTargetTop5) && prefetchedTargetTop5.length > 0;
             setTop5Players((top_5 && top_5.length) ? top_5 : (canUsePrefetchedTop5 ? prefetchedTargetTop5 : []));
@@ -1811,7 +1825,7 @@ const NBAGuessGame = () => {
             }
           }
         } else {
-          setError('You have already guessed this player!');
+          pushToast(`Already guessed ${newGuess.name}. It's highlighted on the board.`, 'info');
           setPulseGuessName(newGuess.name);
           setTimeout(() => setPulseGuessName(null), 900);
           triggerInputShake();
@@ -1829,8 +1843,15 @@ const NBAGuessGame = () => {
           setTimeout(() => maybeScrollAfterGuess(), 250);
         }
     } catch (err) {
-      setError(backendWarming ? 'Waking up the server… try again in a moment.' : 'Connection error. Please check your internet connection and try again.');
-      console.error('API Error:', err);
+      const msg = String(err?.message || '');
+      if (err?.status === 400 && /invalid player|not found|unknown player/i.test(msg)) {
+        // The API didn't recognize the name: that's a typo, not a connection problem.
+        pushToast(`Couldn't find "${guess.trim()}". Pick a name from the dropdown.`, 'error', 6000);
+        triggerInputShake();
+      } else {
+        setError(backendWarming ? 'Waking up the server… try again in a moment.' : 'Connection error. Please check your internet connection and try again.');
+        console.error('API Error:', err);
+      }
     }
 
     setLoading(false);
@@ -1888,6 +1909,7 @@ const NBAGuessGame = () => {
     setTop5Players(top5Now);
     
     setShowAnswer(true);
+    setShowResultsModal(true);
     if (gameMode === 'daily') {
       const dateStr = isPastDailySelected
         ? getDisplayDateForDailyIndex(activeDailyIndex)
@@ -1964,6 +1986,8 @@ const NBAGuessGame = () => {
     const mode = override?.mode ?? gameMode;
     const dailyNumber = override?.dailyNumber ?? activeDailyNumber;
     const guesses = override?.guesses ?? guessCount;
+    // `answer` used to be referenced here without being defined, which threw and broke Share.
+    const answer = override?.answer ?? targetPlayer;
     if (!answer) return;
 
     const shareText =
@@ -1992,10 +2016,9 @@ const NBAGuessGame = () => {
 
     const copied = await copyToClipboardBestEffort(shareText);
     if (copied) {
-      setShowCopyToast(true);
-      setTimeout(() => setShowCopyToast(false), 2500);
+      pushToast('Result copied. Paste it in the group chat.', 'success');
     } else {
-      setError('Could not share/copy. Please copy manually.');
+      pushToast('Could not share or copy. Please copy manually.', 'error', 6000);
     }
   };
 
@@ -2093,10 +2116,10 @@ const NBAGuessGame = () => {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setShowCopyToast(true);
-      setTimeout(() => setShowCopyToast(false), 2500);
+      pushToast('Share card downloaded.', 'success');
     } catch (e) {
-      setError(e?.message || 'Could not export share card image.');
+      if (e?.name === 'AbortError') return; // closed the share sheet
+      pushToast(e?.message || 'Could not export the share card image.', 'error', 6000);
     }
   };
 
@@ -2240,6 +2263,49 @@ const NBAGuessGame = () => {
     return labels[key] || key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
   };
 
+  // Results popup: only while there is a finished game to show; closes when a new one starts.
+  const resultsEnd = getEndScreenModel();
+  const hasResults = resultsEnd != null;
+  useEffect(() => {
+    if (!hasResults) setShowResultsModal(false);
+  }, [hasResults]);
+
+  const showTop5FromResults = () => {
+    setPostGameRightPanelView('top5');
+    setTimeout(() => {
+      try {
+        document.querySelector('.guess-history-aside')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch {
+        /* older browsers: no smooth scroll */
+      }
+    }, 220);
+  };
+
+  // Escape closes whichever popup is on top (the results popup handles its own, with an exit animation).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || showResultsModal) return;
+      if (confirmAction) return setConfirmAction(null);
+      if (showPastDailyPicker) return setShowPastDailyPicker(false);
+      if (selectedDailyDetail != null) return setSelectedDailyDetail(null);
+      if (selectedBallKnowledgeDetail != null) return setSelectedBallKnowledgeDetail(null);
+      if (showHowToPlay) return setShowHowToPlay(false);
+      if (showStats) return setShowStats(false);
+      if (showMoreGames) return setShowMoreGames(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [
+    showResultsModal,
+    confirmAction,
+    showPastDailyPicker,
+    selectedDailyDetail,
+    selectedBallKnowledgeDetail,
+    showHowToPlay,
+    showStats,
+    showMoreGames,
+  ]);
+
   return (
     <div className={`nm-root${holidayTheme ? ` nm-holiday-${holidayTheme}` : ''}`} style={{
       minHeight: '100vh',
@@ -2254,34 +2320,58 @@ const NBAGuessGame = () => {
       color: 'white',
       fontFamily: 'inherit'
     }}>
-      {/* Copy-to-clipboard toast */}
-      {showCopyToast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '20px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: '#16a34a',
-            color: 'white',
-            padding: '10px 18px',
-            borderRadius: '999px',
-            boxShadow: '0 10px 25px rgba(0,0,0,0.4)',
-            fontSize: '0.9rem',
-            fontWeight: 'bold',
-            zIndex: 60,
-            maxWidth: 'min(420px, calc(100vw - 32px))',
-            textAlign: 'center',
-          }}
-        >
-          ✅ Share message copied to clipboard
-        </div>
-      )}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <FloatingTip />
+      <MotionLayer />
 
+      {showResultsModal && resultsEnd && (() => {
+        const end = resultsEnd;
+        const isDaily = gameMode === 'daily' || gameMode === 'ballKnowledgeDaily';
+        const completion = getActiveCompletionEntry();
+        const completionHistory =
+          typeof completion === 'object' && completion != null && Array.isArray(completion?.guessHistory)
+            ? completion.guessHistory
+            : [];
+        const history = guessHistory.length > 0 ? guessHistory : completionHistory;
+        const kicker =
+          gameMode === 'daily'
+            ? `Daily #${activeDailyNumber}`
+            : gameMode === 'ballKnowledgeDaily'
+            ? `Hardcore #${activeDailyNumber}`
+            : gameMode === 'classic'
+            ? 'Free Play · Classic'
+            : gameMode === 'easy'
+            ? 'Free Play · All Stars'
+            : 'Free Play · All Players';
+        const shareArgs = {
+          mode: gameMode === 'ballKnowledgeDaily' ? 'hardcore' : gameMode,
+          dailyNumber: activeDailyNumber,
+          answer: end.answer,
+          guesses: end.guesses ?? guessCount,
+        };
+        return (
+          <ResultsModal
+            state={end.state}
+            kicker={kicker}
+            answer={end.answer}
+            guesses={end.guesses ?? guessCount}
+            history={history}
+            scoreColor={getScoreColor}
+            avatar={renderPlayerAvatar(end.answer, { size: 72, radius: 14 })}
+            countdown={isDaily && !isPastDailySelected ? nextDailyCountdown : null}
+            canShare={end.canShare}
+            onShare={() => handleShare(shareArgs)}
+            onExport={() => handleShareImage({ ...shareArgs, top5: top5Players, guessHistory: history })}
+            onShowTop5={showTop5FromResults}
+            onClose={() => setShowResultsModal(false)}
+          />
+        );
+      })()}
       {confettiBurstId && <ConfettiBurst key={confettiBurstId} burstId={confettiBurstId} />}
 
       {confirmAction && (
         <div
+          className="nm-overlay"
           onClick={() => setConfirmAction(null)}
           style={{
             position: 'fixed',
@@ -2295,6 +2385,7 @@ const NBAGuessGame = () => {
           }}
         >
           <div
+            className="nm-dialog"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: '100%',
@@ -2484,7 +2575,7 @@ const NBAGuessGame = () => {
                   alignItems: 'center',
                   gap: '6px'
                 }}
-                title="Toggle history panels"
+                data-tip="Show or hide your past Daily and Hardcore results"
               >
                 <span>🧾</span>
                 <span>{showSecondaryPanel ? 'Hide history panels' : 'Show history panels'}</span>
@@ -2559,12 +2650,13 @@ const NBAGuessGame = () => {
                 backgroundColor: 'rgba(15, 23, 42, 0.68)',
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
+              <div className="nm-glide" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
                 {[
                   {
                     id: 'daily',
                     icon: '📅',
                     label: `Daily #${activeDailyNumber}`,
+                    tip: "Today's puzzle. Same player for everyone.",
                     isActive: gameMode === 'daily',
                     onClick: () => handleModeChange('daily'),
                   },
@@ -2572,6 +2664,7 @@ const NBAGuessGame = () => {
                     id: 'hardcore',
                     icon: '🧠',
                     label: `Hardcore #${activeDailyNumber}`,
+                    tip: 'A tougher daily pick for deep-cut fans.',
                     isActive: gameMode === 'ballKnowledgeDaily',
                     onClick: () => handleModeChange('ballKnowledgeDaily'),
                   },
@@ -2579,6 +2672,7 @@ const NBAGuessGame = () => {
                     id: 'freeplay',
                     icon: '🎮',
                     label: 'Free Play',
+                    tip: 'Random players, as many games as you want.',
                     isActive: gameMode === 'easy' || gameMode === 'classic' || gameMode === 'all',
                     onClick: () =>
                       handleModeChange(
@@ -2590,6 +2684,8 @@ const NBAGuessGame = () => {
                     key={pill.id}
                     type="button"
                     className={`nm-pill${pill.isActive ? ' nm-pill--active' : ''}`}
+                    data-tip={pill.tip}
+                    aria-pressed={pill.isActive}
                     onClick={pill.onClick}
                     style={{
                       minHeight: '36px',
@@ -2614,16 +2710,18 @@ const NBAGuessGame = () => {
                 ))}
               </div>
               {(gameMode === 'easy' || gameMode === 'classic' || gameMode === 'all') && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px', marginTop: '6px' }}>
+                <div className="nm-glide" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px', marginTop: '6px' }}>
                   {[
-                    { id: 'easy', icon: '😊', label: 'All Stars', active: gameMode === 'easy' },
-                    { id: 'classic', icon: '🏆', label: 'Classic', active: gameMode === 'classic' },
-                    { id: 'all', icon: '🌟', label: 'All Players', active: gameMode === 'all' },
+                    { id: 'easy', icon: '😊', label: 'All Stars', active: gameMode === 'easy', tip: 'All-Stars from 1986 on. Best place to start.' },
+                    { id: 'classic', icon: '🏆', label: 'Classic', active: gameMode === 'classic', tip: 'Debuted 2011 or later with 6+ seasons.' },
+                    { id: 'all', icon: '🌟', label: 'All Players', active: gameMode === 'all', tip: 'Anyone in the database. Good luck.' },
                   ].map((mode) => (
                     <button
                       key={mode.id}
                       type="button"
                       className={`nm-pill nm-pill--sub${mode.active ? ' nm-pill--active' : ''}`}
+                      data-tip={mode.tip}
+                      aria-pressed={mode.active}
                       onClick={() => handleModeChange(mode.id)}
                       style={{
                         minHeight: '34px',
@@ -2729,6 +2827,7 @@ const NBAGuessGame = () => {
 
             {showPastDailyPicker && typeof document !== 'undefined' && createPortal((
               <div
+                className="nm-overlay"
                 onClick={() => setShowPastDailyPicker(false)}
                 style={{
                   position: 'fixed',
@@ -2743,6 +2842,7 @@ const NBAGuessGame = () => {
                 }}
               >
                 <div
+                  className="nm-dialog"
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: 'relative',
@@ -3032,6 +3132,7 @@ const NBAGuessGame = () => {
             {/* Daily detail modal: tap a completed daily to see guesses */}
             {selectedDailyDetail != null && dailyCompletions[selectedDailyDetail] && (
               <div
+                className="nm-overlay"
                 onClick={() => setSelectedDailyDetail(null)}
                 style={{
                   position: 'fixed',
@@ -3045,6 +3146,7 @@ const NBAGuessGame = () => {
                 }}
               >
                 <div
+                  className="nm-dialog"
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     width: '100%',
@@ -3131,7 +3233,7 @@ const NBAGuessGame = () => {
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{idx + 1}. {name || 'Unknown'}</span>
                                     <span style={{ color: getScoreColor(score), fontWeight: 'bold', fontSize: '14px' }}>
-                                      {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '—'}
+                                      {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '-'}
                                     </span>
                                   </div>
                                 </div>
@@ -3273,6 +3375,7 @@ const NBAGuessGame = () => {
             {/* Hardcore Daily detail modal */}
             {selectedBallKnowledgeDetail != null && ballKnowledgeDailyCompletions[selectedBallKnowledgeDetail] && (
               <div
+                className="nm-overlay"
                 onClick={() => setSelectedBallKnowledgeDetail(null)}
                 style={{
                   position: 'fixed',
@@ -3286,6 +3389,7 @@ const NBAGuessGame = () => {
                 }}
               >
                 <div
+                  className="nm-dialog"
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     width: '100%',
@@ -3371,7 +3475,7 @@ const NBAGuessGame = () => {
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{idx + 1}. {name || 'Unknown'}</span>
                                     <span style={{ color: getScoreColor(score), fontWeight: 'bold', fontSize: '14px' }}>
-                                      {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '—'}
+                                      {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '-'}
                                     </span>
                                   </div>
                                 </div>
@@ -3393,7 +3497,7 @@ const NBAGuessGame = () => {
         {/* How to Play Modal */}
         {showHowToPlay && (
           <div
-            className="nm-howto-overlay"
+            className="nm-howto-overlay nm-overlay"
             onClick={() => setShowHowToPlay(false)}
             style={{
               position: 'fixed',
@@ -3407,7 +3511,7 @@ const NBAGuessGame = () => {
             }}
           >
             <div
-              className="nm-howto-modal"
+              className="nm-howto-modal nm-dialog"
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
@@ -3482,7 +3586,7 @@ const NBAGuessGame = () => {
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
                       <div style={{ width: '22px', height: '22px', borderRadius: '8px', backgroundColor: '#7c3aed', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '12px' }}>2</div>
                       <div style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.45 }}>
-                        Use the <strong>breakdown</strong> to see what made them similar.
+                        Use the <strong>breakdown</strong> chips to see what made them similar. Hover or tap a chip to see what it means.
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
@@ -3493,7 +3597,7 @@ const NBAGuessGame = () => {
                     </div>
                   </div>
                   <div style={{ marginTop: '10px', color: '#94a3b8', fontSize: '0.85rem', lineHeight: 1.45 }}>
-                    Exact scoring is intentionally a bit hidden—think of it as <strong>clues</strong>, not a formula.
+                    Exact scoring is intentionally a bit hidden. Think of it as <strong>clues</strong>, not a formula.
                   </div>
                 </div>
 
@@ -3631,6 +3735,7 @@ const NBAGuessGame = () => {
         {/* Stats Modal */}
         {showStats && (
           <div
+            className="nm-overlay"
             onClick={() => setShowStats(false)}
             style={{
               position: 'fixed',
@@ -3644,6 +3749,7 @@ const NBAGuessGame = () => {
             }}
           >
             <div
+              className="nm-dialog"
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
@@ -3729,7 +3835,7 @@ const NBAGuessGame = () => {
                       {(Array.isArray(stats?.recent) ? stats.recent : []).map((r) => (
                         <span
                           key={`recent-${r?.num ?? 'x'}`}
-                          title={`Daily #${r?.num ?? '—'}`}
+                          title={`Daily #${r?.num ?? '-'}`}
                           style={{
                             borderRadius: '999px',
                             border: '1px solid rgba(148, 163, 184, 0.45)',
@@ -3740,7 +3846,7 @@ const NBAGuessGame = () => {
                             backgroundColor: 'rgba(15, 23, 42, 0.55)',
                           }}
                         >
-                          #{r?.num ?? '—'}: {r?.guesses == null ? '—' : r.guesses}
+                          #{r?.num ?? '-'}: {r?.guesses == null ? '-' : r.guesses}
                         </span>
                       ))}
                     </div>
@@ -3816,6 +3922,7 @@ const NBAGuessGame = () => {
         {/* More games / About modal */}
         {showMoreGames && (
           <div
+            className="nm-overlay"
             onClick={() => setShowMoreGames(false)}
             style={{
               position: 'fixed',
@@ -3830,6 +3937,7 @@ const NBAGuessGame = () => {
             }}
           >
             <div
+              className="nm-dialog"
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
@@ -3875,7 +3983,7 @@ const NBAGuessGame = () => {
                   <div style={{ color: '#93c5fd', fontWeight: 700, fontSize: '0.85rem' }}>Beta</div>
                 </div>
                 <div style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.5 }}>
-                  Hey, I&apos;m <strong>Josh</strong> — an undergrad at Northeastern studying <strong>Data Science</strong>. I built NBA Mantle because I love the NBA and stats.
+                  Hey, I&apos;m <strong>Josh</strong>, an undergrad at Northeastern studying <strong>Data Science</strong>. I built NBA Mantle because I love the NBA and stats.
                 </div>
                 <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                   <a
@@ -3900,7 +4008,7 @@ const NBAGuessGame = () => {
                     Instagram @jomohoops
                   </a>
                   <div style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
-                    Questions or bugs? DM me or email jmoy2077@gmail.com. Also—share it with friends.
+                    Questions or bugs? DM me or email jmoy2077@gmail.com. Also, share it with friends.
                   </div>
                 </div>
               </div>
@@ -4017,7 +4125,7 @@ const NBAGuessGame = () => {
                       </div>
                       {end.state === 'won' ? (
                         <p style={{ margin: 0, fontSize: '1rem', color: 'white' }}>
-                          {gameMode === 'daily' ? 'Daily' : gameMode === 'ballKnowledgeDaily' ? 'Hardcore Daily' : 'Game'} #{activeDailyNumber}{displayDate ? ` (${displayDate})` : ''} — you got it in <strong>{end.guesses ?? '?'}</strong> guesses! The answer was <strong>{end.answer}</strong>.
+                          {gameMode === 'daily' ? 'Daily' : gameMode === 'ballKnowledgeDaily' ? 'Hardcore Daily' : 'Game'} #{activeDailyNumber}{displayDate ? ` (${displayDate})` : ''}: you got it in <strong>{end.guesses ?? '?'}</strong> guesses! The answer was <strong>{end.answer}</strong>.
                         </p>
                       ) : (
                         <p style={{ margin: 0, fontSize: '1rem', color: 'white' }}>
@@ -4061,6 +4169,13 @@ const NBAGuessGame = () => {
                         alignItems: 'center',
                       }}
                     >
+                      <button
+                        type="button"
+                        className="nm-btn nm-btn--primary"
+                        onClick={() => setShowResultsModal(true)}
+                      >
+                        View results
+                      </button>
                       {end.canShare && (
                         <>
                           <button
@@ -4321,6 +4436,7 @@ const NBAGuessGame = () => {
                 {!dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
                   <button 
                     className="nm-btn-secondary"
+                    data-tip="Start over with a new mystery player."
                     onClick={() => setConfirmAction('newGame')}
                     style={{
                       flex: 1,
@@ -4341,6 +4457,7 @@ const NBAGuessGame = () => {
                 {!gameWon && !showAnswer && !dailyAlreadyPlayed && !ballKnowledgeDailyAlreadyPlayed && (
                   <button 
                     className="nm-btn-secondary nm-btn-reveal"
+                    data-tip="Give up and see the answer plus the top 5."
                     onClick={() => setConfirmAction('reveal')}
                     style={{
                       flex: 1,
@@ -4457,7 +4574,7 @@ const NBAGuessGame = () => {
                         font: 'inherit',
                         fontSize: '12px'
                       }}
-                      title="Show highest scores first"
+                      data-tip="Closest guesses first"
                     >
                       Score
                     </button>
@@ -4476,7 +4593,7 @@ const NBAGuessGame = () => {
                         font: 'inherit',
                         fontSize: '12px'
                       }}
-                      title="Show guesses in the order you made them"
+                      data-tip="In the order you guessed"
                     >
                       Chronological
                     </button>
@@ -4597,9 +4714,13 @@ const NBAGuessGame = () => {
                               return entries.map(([key, value]) => {
                                 const isMax = value === maxVal;
                                 const displayVal = Number.isInteger(value) ? String(value) : value.toFixed(1);
+                                const tipBase = BREAKDOWN_TIPS[key] || 'Part of the similarity score.';
                                 return (
                                   <div
                                     key={key}
+                                    className={`nm-chip${isMax ? ' nm-chip--max' : ''}`}
+                                    tabIndex={0}
+                                    data-tip={`+${displayVal}: ${tipBase}${isMax ? ' Biggest clue on this guess.' : ''}`}
                                     style={{
                                       display: 'flex',
                                       alignItems: 'center',

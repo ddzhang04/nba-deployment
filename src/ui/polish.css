@@ -1,0 +1,773 @@
+/*
+ * UI polish layer: hover/press feedback, popups, tooltips, toasts, motion.
+ * Loaded after theme-modern.css and built on its tokens (--nm-bg*, --nm-line*,
+ * --nm-gold*, --nm-display, --nm-r*). Visual only; no game logic lives here.
+ */
+
+:root {
+  --nm-spring: cubic-bezier(0.2, 0.8, 0.3, 1.4);
+  --nm-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --nm-win: #5fbf7a;
+  --nm-loss: #d0605c;
+}
+
+/* ---------- Focus ---------- */
+
+.nm-root button:focus-visible,
+.nm-root [data-tip]:focus-visible,
+.nm-results button:focus-visible,
+.nm-toast:focus-visible {
+  outline: 2px solid var(--nm-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Hover / press feedback ---------- */
+
+.nm-root .header-buttons button,
+.nm-root .game-header__past-row button,
+.nm-root .nm-pill,
+.nm-root .nm-sort,
+.nm-root .nm-btn-secondary,
+.nm-root .nm-submit,
+.nm-root .nm-postgame-view-toggle,
+.nm-root .nm-end-card button {
+  transition:
+    transform 0.18s var(--nm-spring),
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.12s ease !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .nm-root .header-buttons button:hover,
+  .nm-root .game-header__past-row button:hover,
+  .nm-root .nm-btn-secondary:hover,
+  .nm-root .nm-postgame-view-toggle:hover,
+  .nm-root .nm-end-card button:hover {
+    transform: translateY(-2px);
+  }
+
+  .nm-root .nm-pill:not(.nm-pill--active):hover,
+  .nm-root .nm-sort:not(.nm-sort--active):hover {
+    transform: translateY(-1px);
+  }
+
+  .nm-root .nm-sort:not(.nm-sort--active):hover {
+    border-color: var(--nm-line2) !important;
+    color: var(--nm-text) !important;
+  }
+
+  .nm-root .nm-submit:not(:disabled):hover {
+    box-shadow: 0 12px 30px rgba(255, 122, 26, 0.35) !important;
+  }
+}
+
+.nm-root .header-buttons button:active,
+.nm-root .game-header__past-row button:active,
+.nm-root .nm-pill:active,
+.nm-root .nm-sort:active,
+.nm-root .nm-btn-secondary:active,
+.nm-root .nm-submit:not(:disabled):active,
+.nm-root .nm-postgame-view-toggle:active,
+.nm-root .nm-end-card button:active,
+.nm-btn:active {
+  transform: scale(0.97);
+  filter: brightness(0.95);
+  transition-duration: 0.06s !important;
+}
+
+/* ---------- Guess cards ---------- */
+
+.nm-root .nm-guess-history-scroll .nm-guess-card {
+  position: relative;
+  transition:
+    transform 0.18s var(--nm-spring),
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.18s ease;
+}
+
+/* orange edge that grows in on hover */
+.nm-root .nm-guess-history-scroll .nm-guess-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nm-gold);
+  transform: scaleY(0);
+  transition: transform 0.18s ease;
+}
+
+@media (hover: hover) {
+  .nm-root .nm-guess-history-scroll .nm-guess-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--nm-line2) !important;
+    background: var(--nm-bg3) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  }
+  .nm-root .nm-guess-history-scroll .nm-guess-card:hover::before {
+    transform: scaleY(1);
+  }
+}
+
+/* ---------- Breakdown chips ---------- */
+
+.nm-root .nm-chip {
+  cursor: help;
+  transition:
+    transform 0.15s var(--nm-spring),
+    border-color 0.12s ease,
+    background 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .nm-root .nm-guess-history-scroll .nm-guess-card .nm-chip:hover {
+    transform: translateY(-1px);
+    border-color: var(--nm-gold-dim) !important;
+    background: var(--nm-bg4) !important;
+  }
+}
+
+.nm-root .nm-chip:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Tooltip ---------- */
+
+.nm-tip {
+  position: fixed;
+  z-index: 3000;
+  max-width: min(280px, calc(100vw - 20px));
+  padding: 8px 11px;
+  border-radius: var(--nm-r-sm);
+  background: var(--nm-bg);
+  border: 1px solid var(--nm-line2);
+  color: var(--nm-text);
+  font-family: var(--nm-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.nm-tip.is-below {
+  transform: translateY(-4px);
+}
+
+.nm-tip.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.nm-tip::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-left, 50%);
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  background: var(--nm-bg);
+  border-right: 1px solid var(--nm-line2);
+  border-bottom: 1px solid var(--nm-line2);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.nm-tip.is-below::after {
+  bottom: auto;
+  top: -5px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+/* ---------- Modal enter animations ---------- */
+
+.nm-overlay {
+  animation: nm-fade-in 0.18s ease both;
+}
+
+.nm-dialog {
+  animation: nm-pop-in 0.26s var(--nm-spring) both;
+}
+
+@keyframes nm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nm-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nm-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes nm-pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+/* ---------- Results popup ---------- */
+
+.nm-results-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 7, 5, 0.84);
+}
+
+.nm-results-overlay.is-closing {
+  animation: nm-fade-out 0.18s ease forwards;
+}
+
+.nm-results-overlay.is-closing .nm-results {
+  animation: nm-pop-out 0.18s ease forwards;
+}
+
+.nm-results {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 22px 20px 18px;
+  border-radius: var(--nm-r);
+  background: var(--nm-bg2);
+  border: 1px solid var(--nm-line2);
+  border-top: 2px solid var(--nm-gold);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  color: var(--nm-text);
+  font-family: var(--nm-body);
+}
+
+.nm-results.is-won {
+  border-top-color: var(--nm-win);
+}
+
+.nm-results__x {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nm-muted);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease, transform 0.18s var(--nm-spring);
+}
+
+.nm-results__x:hover {
+  color: var(--nm-text);
+  background: var(--nm-bg4);
+  transform: rotate(90deg);
+}
+
+.nm-results__kicker {
+  font-family: var(--nm-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--nm-gold);
+}
+
+.nm-results.is-won .nm-results__kicker {
+  color: var(--nm-win);
+}
+
+.nm-results__title {
+  margin: 6px 0 14px;
+  font-family: var(--nm-display);
+  font-size: 1.7rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  color: var(--nm-text);
+  animation: nm-rise 0.4s var(--nm-ease) 0.06s both;
+}
+
+.nm-results__player {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--nm-r-sm);
+  background: var(--nm-bg);
+  border: 1px solid var(--nm-line);
+  animation: nm-reveal 0.55s var(--nm-ease) 0.12s both;
+}
+
+.nm-results__answer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  text-align: left;
+}
+
+.nm-results__answer small {
+  font-family: var(--nm-display);
+  font-size: 0.7rem;
+  color: var(--nm-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+}
+
+.nm-results__answer strong {
+  font-family: var(--nm-display);
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--nm-gold2);
+  overflow-wrap: anywhere;
+}
+
+.nm-results__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nm-results__stat {
+  padding: 10px 6px;
+  border-radius: var(--nm-r-sm);
+  background: var(--nm-bg3);
+  border: 1px solid var(--nm-line);
+  animation: nm-rise 0.4s var(--nm-ease) both;
+}
+
+.nm-results__stat:nth-child(1) {
+  animation-delay: 0.18s;
+}
+.nm-results__stat:nth-child(2) {
+  animation-delay: 0.24s;
+}
+.nm-results__stat:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.nm-results__stat b {
+  display: block;
+  font-family: var(--nm-display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--nm-text);
+  line-height: 1.1;
+}
+
+.nm-results__stat span {
+  font-family: var(--nm-display);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--nm-muted);
+}
+
+.nm-results__trail {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 44px;
+  margin: 14px auto 0;
+  padding: 0 4px;
+  max-width: 320px;
+  border-bottom: 1px solid var(--nm-line2);
+}
+
+.nm-results__pip {
+  flex: 1 1 0;
+  max-width: 14px;
+  min-width: 4px;
+  height: var(--h);
+  border-radius: 3px 3px 1px 1px;
+  background: var(--pip);
+  transform-origin: bottom center;
+  animation: nm-grow 0.4s var(--nm-spring) both;
+  cursor: help;
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.nm-results__pip:hover {
+  filter: brightness(1.25);
+  transform: scaleY(1.06);
+}
+
+.nm-results__next,
+.nm-results__note {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  color: var(--nm-text2);
+  font-weight: 600;
+}
+
+.nm-results__note {
+  color: var(--nm-muted);
+}
+
+.nm-results__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.nm-results__actions .nm-btn {
+  flex: 1 1 120px;
+}
+
+.nm-results__actions .nm-btn--wide {
+  flex-basis: 100%;
+}
+
+/* Buttons used in the popup and end card */
+.nm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--nm-r-sm);
+  border: 1px solid var(--nm-line2);
+  background: transparent;
+  color: var(--nm-text2);
+  font-family: var(--nm-display);
+  font-weight: 600;
+  font-size: 0.92rem;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    translate 0.18s var(--nm-spring),
+    transform 0.18s var(--nm-spring),
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.12s ease;
+}
+
+.nm-btn__icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.nm-btn--primary {
+  min-height: 50px;
+  background: var(--nm-gold);
+  border-color: var(--nm-gold2);
+  color: var(--nm-on-accent);
+  font-weight: 700;
+  font-size: 1rem;
+  box-shadow: 0 8px 24px rgba(255, 122, 26, 0.25);
+}
+
+@media (hover: hover) {
+  .nm-btn:hover {
+    border-color: var(--nm-gold);
+    color: var(--nm-text);
+    transform: translateY(-1px);
+  }
+  .nm-btn--primary:hover {
+    background: var(--nm-gold2);
+    border-color: var(--nm-gold2);
+    color: var(--nm-on-accent);
+    box-shadow: 0 12px 30px rgba(255, 122, 26, 0.35);
+  }
+}
+
+/* "View results" on the end card: same type as the card's other buttons */
+.nm-root .nm-end-card .nm-btn--primary {
+  min-height: 0;
+  padding: 10px 16px;
+  font-size: 0.9rem;
+}
+
+@keyframes nm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nm-reveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+    filter: brightness(1.8);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes nm-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Phones: the results popup becomes a bottom sheet */
+@media (max-width: 560px) {
+  .nm-results-overlay {
+    align-items: flex-end;
+    padding: 8px;
+  }
+  .nm-results {
+    border-radius: 18px 18px var(--nm-r-sm) var(--nm-r-sm);
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    animation: nm-sheet-up 0.32s var(--nm-ease) both;
+  }
+  .nm-results__title {
+    font-size: 1.45rem;
+  }
+}
+
+@keyframes nm-sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* ---------- Toasts ---------- */
+
+.nm-toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.nm-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 11px 16px 11px 12px;
+  border-radius: var(--nm-r-sm);
+  border: 1px solid var(--nm-line2);
+  border-left: 3px solid var(--nm-gold);
+  background: var(--nm-bg2);
+  color: var(--nm-text);
+  font-family: var(--nm-body);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  animation: nm-toast-in 0.28s var(--nm-spring) both;
+}
+
+.nm-toast.is-leaving {
+  animation: nm-toast-out 0.2s ease forwards;
+}
+
+.nm-toast--success {
+  border-left-color: var(--nm-win);
+}
+
+.nm-toast--error {
+  border-left-color: var(--nm-loss);
+}
+
+.nm-toast__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-family: var(--nm-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--nm-gold);
+  color: var(--nm-on-accent);
+}
+
+.nm-toast--success .nm-toast__icon {
+  background: var(--nm-win);
+}
+
+.nm-toast--error .nm-toast__icon {
+  background: var(--nm-loss);
+}
+
+@keyframes nm-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nm-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------- Ported from Starting Five css/ui-motion.css ---------- */
+
+/* magnetic primary buttons (fine pointers only, see MotionLayer) */
+.nm-root .nm-submit {
+  transition:
+    translate 0.18s cubic-bezier(0.2, 0.8, 0.3, 1.4),
+    transform 0.18s var(--nm-spring),
+    background 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.12s ease !important;
+}
+.nm-root .nm-submit.nm-mag,
+.nm-btn.nm-mag {
+  transition:
+    translate 0.08s linear,
+    transform 0.18s var(--nm-spring),
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.12s ease !important;
+}
+
+/* tap pill glide: one highlight slides between the mode options */
+.nm-glide {
+  position: relative;
+}
+.nm-glide__pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--nm-r-sm);
+  border: 1px solid var(--nm-gold);
+  background: rgba(255, 122, 26, 0.12);
+  box-shadow: 0 2px 12px rgba(255, 122, 26, 0.2);
+  will-change: transform, width;
+}
+.nm-glide--ready .nm-glide__pill {
+  transition:
+    transform 0.32s cubic-bezier(0.3, 1.3, 0.5, 1),
+    width 0.32s cubic-bezier(0.3, 1.3, 0.5, 1),
+    height 0.2s ease,
+    opacity 0.15s;
+}
+.nm-glide > :not(.nm-glide__pill) {
+  position: relative;
+  z-index: 1;
+}
+.nm-root .nm-glide > .nm-pill.nm-pill--active,
+.nm-root .nm-glide > .nm-pill.nm-pill--active:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-overlay,
+  .nm-dialog,
+  .nm-results-overlay,
+  .nm-results,
+  .nm-results *,
+  .nm-toast {
+    animation: none !important;
+  }
+  .nm-root .header-buttons button,
+  .nm-root .game-header__past-row button,
+  .nm-root .nm-pill,
+  .nm-root .nm-sort,
+  .nm-root .nm-btn-secondary,
+  .nm-root .nm-submit,
+  .nm-root .nm-postgame-view-toggle,
+  .nm-root .nm-end-card button,
+  .nm-root .nm-guess-history-scroll .nm-guess-card,
+  .nm-root .nm-chip,
+  .nm-btn,
+  .nm-tip,
+  .nm-glide__pill {
+    transition: none !important;
+  }
+  .nm-root .nm-guess-history-scroll .nm-guess-card:hover,
+  .nm-root .nm-guess-history-scroll .nm-guess-card .nm-chip:hover,
+  .nm-root .header-buttons button:hover,
+  .nm-root .game-header__past-row button:hover,
+  .nm-root .nm-btn-secondary:hover,
+  .nm-root .nm-pill:hover,
+  .nm-root .nm-sort:hover,
+  .nm-root .nm-end-card button:hover,
+  .nm-btn:hover {
+    transform: none !important;
+  }
+}
