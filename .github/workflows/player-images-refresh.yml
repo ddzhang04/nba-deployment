@@ -28,7 +28,7 @@ jobs:
         run: npm ci
 
       - name: Refresh player images
-        run: node scripts/fetch-nba-player-images.js --targetsFrom=gameplayLists
+        run: node scripts/fetch-nba-player-images.js
 
       - name: Create Pull Request (if changed)
         id: cpr
@@ -39,7 +39,7 @@ jobs:
           commit-message: "chore: auto-refresh player image mapping"
           title: "chore: auto-refresh player image mapping"
           body: |
-            Automated refresh of `public/player-images.json`.
+            Automated refresh of `public/player-images.json` (new NBA.com headshots only; existing photos are kept).
 
             - Source: `scripts/fetch-nba-player-images.js`
             - Trigger: scheduled GitHub Action

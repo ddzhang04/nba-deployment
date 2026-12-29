@@ -3,11 +3,13 @@
 // This is a line-by-line port of the Flask backend that used to run on Render
 // (ddzhang04/NBA-Mantle-6-5, backend/nba_mantle_backend.py at commit 4f5dd98),
 // including its difflib-based fuzzy name lookup, so scores, breakdowns, top-5
-// lists and player lists stay identical. Player data: api/_data/players.json.gz
+// lists and player lists stay identical. One addition: names typed without accents or
+// punctuation are matched before the fuzzy lookup. Player data: api/_data/players.json.gz
 // (players_awards.json reduced to the fields the scoring and summaries use).
 
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { foldPlayerName, playerForAlias } from '../src/lib/playerNames.js';
 
 const DATA_URL = new URL('./_data/players.json.gz', import.meta.url);
 
@@ -24,6 +26,7 @@ const POSITION_ADJACENT = {
 let db = null; // { name: rawPlayer }
 let names = null; // insertion order, same as the Python dict
 let lowerIndex = null; // lowercased name -> first name with that lowercase form
+let foldedIndex = null; // name without accents/punctuation -> name, or null when several players share it
 const derivedCache = new Map();
 const top5Cache = new Map();
 let summaryCache = null;
@@ -33,7 +36,10 @@ function load() {
   db = JSON.parse(gunzipSync(readFileSync(DATA_URL)).toString('utf8'));
   names = Object.keys(db);
   lowerIndex = new Map();
+  foldedIndex = new Map();
   for (const n of names) {
+    const folded = foldPlayerName(n);
+    foldedIndex.set(folded, foldedIndex.has(folded) ? null : n);
     const k = n.toLowerCase();
     if (!lowerIndex.has(k)) lowerIndex.set(k, n);
   }
@@ -276,6 +282,10 @@ export function resolvePlayer(input) {
   const q = String(input ?? '').trim().toLowerCase();
   const exact = lowerIndex.get(q);
   if (exact) return exact;
+  const folded = foldedIndex.get(foldPlayerName(q));
+  if (folded) return folded;
+  const aliased = playerForAlias(q);
+  if (aliased && aliased in db) return aliased;
   return closestName(q);
 }
 

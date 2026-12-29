@@ -5,15 +5,50 @@ import './theme-modern.css';
 import './ui/polish.css';
 import { FloatingTip, MotionLayer, ResultsModal, ToastStack } from './ui/Polish';
 import { BREAKDOWN_TIPS, useToasts } from './ui/polishHelpers';
-import { isAllStarPlayerName, normalizePlayerName } from './data/allStarPlayers';
+import { NBA_ALL_STAR_NAMES, isAllStarPlayerName } from './data/allStarPlayers';
 import { DAILY_PLAYERS, getISODateForDailyIndexFromEpoch, getDailyPuzzleDayIndex } from './data/dailyPlayers';
 import { BALL_KNOWLEDGE_DAILY_PLAYERS } from './data/ballKnowledgeDailyPlayers';
 import { guessCountFromMantleCompletionEntry } from './lib/mantleMerge';
+import { foldPlayerName, hasYearSuffix, playerForAlias, playersWithAliasLike } from './lib/playerNames';
 
-/** Bump to wipe versioned localStorage keys (daily progress, caches, etc.). */
+/**
+ * Part of every localStorage key. Changing it WIPES players' saved progress, streaks and history,
+ * so leave it alone for data or app updates: cached scores use DATA_VERSION below instead.
+ */
 const STORAGE_RESET_VERSION = 'v18';
 const mantleStorageKey = (k) => `${k}-${STORAGE_RESET_VERSION}`;
-const APP_VERSION = 'v1.0';
+const DAILY_COMPLETIONS_KEY = mantleStorageKey('nba-mantle-daily-completions');
+const BALL_KNOWLEDGE_DAILY_KEY = mantleStorageKey('nba-mantle-ball-knowledge-daily');
+/** Unfinished Daily / Hardcore runs, one slot per mode and puzzle: { 'daily-278': draft, ... }. */
+const UNFINISHED_DRAFTS_KEY = mantleStorageKey('nba-mantle-unfinished-dailies');
+/** Before v1.1 there was a single slot for all puzzles. Only read to move it into the slots above. */
+const LEGACY_DRAFT_KEY = mantleStorageKey('nba-mantle-daily-hardcore-in-progress');
+/** Past day open in this tab (sessionStorage), so a reload can return to an unfinished past puzzle. */
+const SELECTED_PAST_DAY_KEY = mantleStorageKey('nba-mantle-selected-past-day');
+
+/** Header label, from "version" in package.json (see vite.config.js). */
+const APP_VERSION = __APP_VERSION__;
+/** Fingerprint of the player data, scoring code and daily lists, made at build time (see vite.config.js). */
+const DATA_VERSION = __DATA_VERSION__;
+/** Season note in the header. Update both when api/_data gets new data. */
+const DATA_STATUS = { season: '2026-2027', asOf: 'Dec 29, 2026' };
+
+// Values computed from the player data. Their keys carry DATA_VERSION, so new data never shows old values.
+const DATA_CACHE_PREFIXES = ['nba-mantle-players-cache', 'nba-mantle-players-data-cache', 'nba-mantle-daily-ceiling'];
+const dataCacheKey = (k) => mantleStorageKey(`${k}-${DATA_VERSION}`);
+
+/** Drop cached lists and ceilings from other data versions. Never touches progress, streaks or history. */
+const removeOutdatedDataCaches = () => {
+  try {
+    const currentSuffix = dataCacheKey('');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && DATA_CACHE_PREFIXES.some((p) => k.startsWith(`${p}-`)) && !k.endsWith(currentSuffix)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+};
 
 const normalizeKnownPlayerAnswer = (value) => {
   const raw = typeof value === 'string' ? value.trim() : '';
@@ -21,27 +56,6 @@ const normalizeKnownPlayerAnswer = (value) => {
   if (/^bonyell\s+marshall$/i.test(raw)) return 'Donyell Marshall';
   if (/^donyell\s+marshell$/i.test(raw)) return 'Donyell Marshall';
   return raw;
-};
-
-const parseStoredCompletionMap = (raw) => {
-  try {
-    const p = JSON.parse(raw || '{}');
-    if (!(p && typeof p === 'object' && !Array.isArray(p))) return {};
-    const out = {};
-    for (const [num, val] of Object.entries(p)) {
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        out[num] = {
-          ...val,
-          answer: normalizeKnownPlayerAnswer(val?.answer),
-        };
-      } else {
-        out[num] = val;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
 };
 
 const parseCompletionMapFromStorageRaw = (raw) => {
@@ -96,12 +110,34 @@ const readBallKnowledgeDailyFromLocalStorage = (storageKey) => {
   }
 };
 
+// Daily # uses the shared calendar timezone (America/New_York),
+// so rollover happens at midnight in Boston/ET.
+// Keep gameplay pinned to the existing puzzle rollout.
+const DAILY_PUZZLE_INDEX_OFFSET = -1;
+
+const getYmdInTimeZone = (date, timeZone) => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (!y || !m || !d) return '';
+    return `${y}-${m}-${d}`;
+  } catch {
+    return '';
+  }
+};
+
 const MANTLE_IN_PROGRESS_DRAFT_VERSION = 1;
 
-/** Parsed in-progress Daily / Hardcore daily draft from localStorage (null if invalid). */
-const parseMantleInProgressDraft = (raw) => {
+/** Validated in-progress Daily / Hardcore daily draft (null if invalid). */
+const parseMantleInProgressDraft = (o) => {
   try {
-    const o = JSON.parse(raw);
     if (!o || typeof o !== 'object') return null;
     if (Number(o.v) !== MANTLE_IN_PROGRESS_DRAFT_VERSION) return null;
     if (o.mode !== 'daily' && o.mode !== 'ballKnowledgeDaily') return null;
@@ -123,14 +159,60 @@ const parseMantleInProgressDraft = (raw) => {
       prefetchedTargetTop5: Array.isArray(o.prefetchedTargetTop5) ? o.prefetchedTargetTop5 : [],
       prefetchedTargetTop5For:
         typeof o.prefetchedTargetTop5For === 'string' ? o.prefetchedTargetTop5For : null,
+      // Missing in drafts saved before v1.1, which means "scored with older data".
+      dataVersion: typeof o.dataVersion === 'string' ? o.dataVersion : '',
     };
   } catch {
     return null;
   }
 };
 
+const MAX_UNFINISHED_DRAFTS = 10;
+const draftSlot = (mode, dailyNumber) => `${mode}-${dailyNumber}`;
+
+const readUnfinishedDrafts = () => {
+  try {
+    const slots = JSON.parse(localStorage.getItem(UNFINISHED_DRAFTS_KEY));
+    return slots && typeof slots === 'object' && !Array.isArray(slots) ? slots : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Saved unfinished run for one puzzle, or null when there is none (or it has no guesses). */
+const readDraft = (mode, dailyNumber) => {
+  const d = parseMantleInProgressDraft(readUnfinishedDrafts()[draftSlot(mode, dailyNumber)]);
+  return d && d.mode === mode && d.dailyNumber === dailyNumber && d.guessHistory.length > 0 ? d : null;
+};
+
+/** Save one run in its own slot, keeping only the most recently played ones. Returns false if storage failed. */
+const writeDraft = (draft) => {
+  try {
+    const slots = { ...readUnfinishedDrafts(), [draftSlot(draft.mode, draft.dailyNumber)]: draft };
+    const newestFirst = Object.entries(slots).sort(([, a], [, b]) =>
+      String(b?.savedAt || '').localeCompare(String(a?.savedAt || ''))
+    );
+    localStorage.setItem(
+      UNFINISHED_DRAFTS_KEY,
+      JSON.stringify(Object.fromEntries(newestFirst.slice(0, MAX_UNFINISHED_DRAFTS)))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const removeDraft = (mode, dailyNumber) => {
+  try {
+    const slots = readUnfinishedDrafts();
+    delete slots[draftSlot(mode, dailyNumber)];
+    if (Object.keys(slots).length > 0) localStorage.setItem(UNFINISHED_DRAFTS_KEY, JSON.stringify(slots));
+    else localStorage.removeItem(UNFINISHED_DRAFTS_KEY);
+  } catch {}
+};
+
 /**
- * Distinguish in-progress cloud/local rows (won=false, no stored answer yet) from reveal (won=false + answer).
+ * Distinguish in-progress saved rows (won=false, no stored answer yet) from reveal (won=false + answer).
  * Without this, partial runs look like "already played" and completion restore opens the reveal screen.
  */
 const isMantleCompletionInProgress = (entry) => {
@@ -140,6 +222,62 @@ const isMantleCompletionInProgress = (entry) => {
   if (ans !== '') return false;
   const gh = Array.isArray(entry.guessHistory) ? entry.guessHistory.length : 0;
   return gh > 0;
+};
+
+/** Move the single pre-v1.1 draft into its puzzle's slot (today's puzzle if it doesn't say which one). */
+const migrateLegacyDraft = (todayDailyIndex, todayYmd) => {
+  try {
+    const raw = localStorage.getItem(LEGACY_DRAFT_KEY);
+    if (raw == null) return;
+    let old = null;
+    try {
+      old = JSON.parse(raw);
+    } catch {}
+    const guessHistory = Array.isArray(old?.guessHistory) ? old.guessHistory.filter((g) => g?.name) : [];
+    if (guessHistory.length > 0) {
+      const mode = old.mode === 'ballKnowledgeDaily' ? 'ballKnowledgeDaily' : 'daily';
+      const known = parseMantleInProgressDraft(old);
+      const activeDailyIndex = known && known.activeDailyIndex <= todayDailyIndex ? known.activeDailyIndex : todayDailyIndex;
+      const dailyNumber = activeDailyIndex + 1;
+      const finished = readCompletionMapFromLocalStorageKey(
+        mode === 'daily' ? DAILY_COMPLETIONS_KEY : BALL_KNOWLEDGE_DAILY_KEY
+      )[String(dailyNumber)];
+      const existing = readDraft(mode, dailyNumber);
+      const keepOld =
+        (!finished || isMantleCompletionInProgress(finished)) &&
+        (!existing || guessHistory.length > existing.guessHistory.length);
+      if (keepOld) {
+        const saved = writeDraft({
+          ...old,
+          v: MANTLE_IN_PROGRESS_DRAFT_VERSION,
+          mode,
+          activeDailyIndex,
+          dailyNumber,
+          guessHistory,
+          guessCount: Number.isFinite(Number(old.guessCount)) ? Math.max(Number(old.guessCount), guessHistory.length) : guessHistory.length,
+        });
+        if (!saved) return; // storage full: leave the old slot so nothing is lost
+        // They were on a past day today: open that day again, as the old version did.
+        if (mode === 'daily' && dailyNumber !== todayDailyIndex + 1 && getYmdInTimeZone(new Date(old.savedAt), 'America/New_York') === todayYmd) {
+          sessionStorage.setItem(SELECTED_PAST_DAY_KEY, JSON.stringify({ index: activeDailyIndex, on: todayYmd }));
+        }
+      }
+    }
+    localStorage.removeItem(LEGACY_DRAFT_KEY);
+  } catch {}
+};
+
+/** Day index to open on page load: the past day this tab was on if it has an unfinished run, else null (today). */
+const getPastDayToReopen = () => {
+  const now = new Date();
+  const todayIndex = getDailyPuzzleDayIndex(now, DAILY_PUZZLE_INDEX_OFFSET);
+  const todayYmd = getYmdInTimeZone(now, 'America/New_York');
+  migrateLegacyDraft(todayIndex, todayYmd);
+  try {
+    const { index, on } = JSON.parse(sessionStorage.getItem(SELECTED_PAST_DAY_KEY)) || {};
+    if (on === todayYmd && Number.isInteger(index) && index < todayIndex && readDraft('daily', index + 1)) return index;
+  } catch {}
+  return null;
 };
 
 const getPastDailyStatusLabel = (entry) => {
@@ -218,6 +356,71 @@ const computePostGameInsights = ({ history }) => {
   };
 };
 
+/** Player photo, or an outline silhouette when there is no photo or it fails to load. */
+const PlayerAvatar = ({ name, src, pos, size, radius }) => {
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt={`${name} headshot`}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailedSrc(src)}
+        // pos keeps the face in the square crop; without one, crop near the top.
+        style={{ width: size, height: size, borderRadius: radius, objectFit: 'cover', objectPosition: pos || '50% 10%', flexShrink: 0 }}
+      />
+    );
+  }
+
+  const label = String(name || '').trim() ? `No photo: ${String(name).trim()}` : 'Player silhouette';
+  const s = Math.max(12, Math.round(size * 0.52));
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        background: 'rgba(59, 130, 246, 0.14)',
+        border: '1px solid rgba(59, 130, 246, 0.32)',
+        display: 'grid',
+        placeItems: 'center',
+        flexShrink: 0,
+        overflow: 'hidden',
+        color: 'rgba(148, 163, 184, 0.85)',
+      }}
+    >
+      <svg
+        width={s}
+        height={s}
+        viewBox="0 0 48 48"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        {/* Outline-only bust when no headshot (empty silhouette) */}
+        <circle
+          cx="24"
+          cy="17"
+          r="10.25"
+          stroke="currentColor"
+          strokeWidth="2"
+          opacity="0.72"
+        />
+        <path
+          d="M9.5 45.5c1.2-8.8 7.8-15.2 14.5-15.2s13.3 6.4 14.5 15.2"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          opacity="0.72"
+        />
+      </svg>
+    </div>
+  );
+};
+
 const NBAGuessGame = () => {
   const [targetPlayer, setTargetPlayer] = useState('');
   const [guess, setGuess] = useState('');
@@ -249,14 +452,11 @@ const NBAGuessGame = () => {
   const [confirmAction, setConfirmAction] = useState(null); // 'reveal' | 'newGame' | null
 
   const key = mantleStorageKey;
-  // Completion keys — synced with React state and saved on this device.
-  const DAILY_COMPLETIONS_KEY = key('nba-mantle-daily-completions');
-  const BALL_KNOWLEDGE_DAILY_KEY = key('nba-mantle-ball-knowledge-daily');
-  const IN_PROGRESS_DRAFT_KEY = key('nba-mantle-daily-hardcore-in-progress');
+  // Data version the scores in guessHistory came from. Differs from DATA_VERSION only after
+  // restoring a run started before a data update, until those guesses are scored again.
+  const [guessScoresVersion, setGuessScoresVersion] = useState(DATA_VERSION);
 
   const bestPrevRef = useRef(null);
-  /** Skip one `activeDailyIndex` sync reset (used when restoring a saved in-progress draft that changes the selected day). */
-  const skipNextDailySyncResetRef = useRef(null);
   const fetchDailyCeilingRef = useRef(() => {});
   const guessSectionRef = useRef(null);
   const guessInputRef = useRef(null);
@@ -291,9 +491,6 @@ const NBAGuessGame = () => {
       return true;
     }
   });
-  const [backendWarming, setBackendWarming] = useState(false);
-  const backendWarmPromiseRef = useRef(null);
-  const backendLastWarmTsRef = useRef(0);
   const [shakeInput, setShakeInput] = useState(false);
   const [pulseGuessName, setPulseGuessName] = useState(null);
   const [confettiBurstId, setConfettiBurstId] = useState(null);
@@ -361,32 +558,6 @@ const NBAGuessGame = () => {
     }
     throw lastErr || new Error('Request failed');
   };
-  const warmBackend = async ({ force = false, background = false } = {}) => {
-    const now = Date.now();
-    if (!force && now - backendLastWarmTsRef.current < 1000 * 60 * 5) return true;
-    if (backendWarmPromiseRef.current) return backendWarmPromiseRef.current;
-
-    const run = (async () => {
-      if (!background) setBackendWarming(true);
-      try {
-        await fetchJsonWithRetry(
-          `${API_BASE}/players`,
-          {},
-          { timeoutMs: 20000, retries: 2, retryDelayMs: 1200 }
-        );
-        backendLastWarmTsRef.current = Date.now();
-        return true;
-      } catch {
-        return false;
-      } finally {
-        if (!background) setBackendWarming(false);
-        backendWarmPromiseRef.current = null;
-      }
-    })();
-
-    backendWarmPromiseRef.current = run;
-    return run;
-  };
 
   const resetAllLocalDataNow = () => {
     try {
@@ -409,7 +580,7 @@ const NBAGuessGame = () => {
 
   // Cache player name list locally so the UI feels instant on repeat visits.
   // We still refresh from the API in the background.
-  const PLAYERS_CACHE_KEY = key('nba-mantle-players-cache');
+  const PLAYERS_CACHE_KEY = dataCacheKey('nba-mantle-players-cache');
   const PLAYERS_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
   const readPlayersCache = () => {
     try {
@@ -431,8 +602,8 @@ const NBAGuessGame = () => {
   };
 
   // Cache full players_data locally (this can be large / slower to download).
-  // This makes Classic/Easy filtering fast even if the backend is warming up.
-  const PLAYERS_DATA_CACHE_KEY = key('nba-mantle-players-data-cache-v2');
+  // This makes Classic/Easy filtering fast while the fresh copy downloads.
+  const PLAYERS_DATA_CACHE_KEY = dataCacheKey('nba-mantle-players-data-cache');
   const PLAYERS_DATA_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
   const readPlayersDataCache = () => {
     try {
@@ -464,11 +635,6 @@ const NBAGuessGame = () => {
     'Pascal Siakam', 'Bam Adebayo', 'Jaylen Brown', 'Tyler Herro'
   ];
 
-  // Daily # uses the shared calendar timezone (America/New_York),
-  // so rollover happens at midnight in Boston/ET.
-  // Keep gameplay pinned to the existing puzzle rollout.
-  const DAILY_PUZZLE_INDEX_OFFSET = -1;
-  const getDailyPuzzleIndex = () => getDailyPuzzleDayIndex(new Date(), DAILY_PUZZLE_INDEX_OFFSET);
   const getDailyPlayerForIndex = (index) =>
     DAILY_PLAYERS[index % DAILY_PLAYERS.length] ?? DAILY_PLAYERS[0];
   const getBallKnowledgeDailyPlayer = (index) =>
@@ -482,7 +648,7 @@ const NBAGuessGame = () => {
   // Allow playing a past daily by selecting a specific day index.
   // This affects Daily + Hardcore Daily (same calendar).
   const PAST_DAILY_PAGE_SIZE = 30;
-  const [selectedDailyIndexOverride, setSelectedDailyIndexOverride] = useState(null); // number | null
+  const [selectedDailyIndexOverride, setSelectedDailyIndexOverride] = useState(getPastDayToReopen); // number | null
   const [showPastDailyPicker, setShowPastDailyPicker] = useState(false);
   const [pastDailyPickerOffset, setPastDailyPickerOffset] = useState(0);
   const todayDailyIndex = getDailyPuzzleDayIndex(new Date(nowTs), DAILY_PUZZLE_INDEX_OFFSET);
@@ -494,23 +660,6 @@ const NBAGuessGame = () => {
       document.body.style.overflow = prevOverflow;
     };
   }, [showPastDailyPicker]);
-  const getYmdInTimeZone = (date, timeZone) => {
-    try {
-      const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).formatToParts(date);
-      const y = parts.find((p) => p.type === 'year')?.value;
-      const m = parts.find((p) => p.type === 'month')?.value;
-      const d = parts.find((p) => p.type === 'day')?.value;
-      if (!y || !m || !d) return '';
-      return `${y}-${m}-${d}`;
-    } catch {
-      return '';
-    }
-  };
   const todayYmdNY = getYmdInTimeZone(new Date(nowTs), 'America/New_York');
   // Seasonal theme: Dec 20 - Jan 1 (New York date). ?holiday=xmas / ?holiday=off override for testing.
   const holidayTheme = useMemo(() => {
@@ -545,6 +694,18 @@ const NBAGuessGame = () => {
       : todayDailyIndex;
   const activeDailyNumber = activeDailyIndex + 1;
   const isPastDailySelected = activeDailyIndex !== todayDailyIndex;
+  const isDailyGame = gameMode === 'daily' || gameMode === 'ballKnowledgeDaily';
+  const activeSlot = isDailyGame ? draftSlot(gameMode, activeDailyNumber) : gameMode;
+  /** Latest puzzle on screen, so slow API replies for another puzzle can be ignored. */
+  const activeSlotRef = useRef(activeSlot);
+  activeSlotRef.current = activeSlot;
+
+  useEffect(() => {
+    try {
+      if (selectedDailyIndexOverride == null) sessionStorage.removeItem(SELECTED_PAST_DAY_KEY);
+      else sessionStorage.setItem(SELECTED_PAST_DAY_KEY, JSON.stringify({ index: selectedDailyIndexOverride, on: todayYmdNY }));
+    } catch {}
+  }, [selectedDailyIndexOverride, todayYmdNY]);
 
 
   const formatHMS = useCallback((ms) => {
@@ -746,11 +907,8 @@ const NBAGuessGame = () => {
   const hasExtraPanels = Object.keys(dailyCompletions).length > 0 || Object.keys(ballKnowledgeDailyCompletions).length > 0;
   const isPostGameView = gameWon || showAnswer || dailyAlreadyPlayed || ballKnowledgeDailyAlreadyPlayed;
 
-  const clearInProgressDraftStorage = useCallback(() => {
-    try {
-      localStorage.removeItem(IN_PROGRESS_DRAFT_KEY);
-    } catch {}
-  }, [IN_PROGRESS_DRAFT_KEY]);
+  /** Forget the unfinished run of the puzzle on screen (other days keep theirs). */
+  const clearActiveDraft = useCallback(() => removeDraft(gameMode, activeDailyNumber), [gameMode, activeDailyNumber]);
 
   // Persist partial Daily / Hardcore runs so a refresh keeps guesses (until win/reveal).
   useEffect(() => {
@@ -758,17 +916,14 @@ const NBAGuessGame = () => {
     if (gameWon || showAnswer) return;
     const midRunDespiteDailyPlayed = guessHistory.length > 0 && dailyAlreadyPlayed;
     const midRunDespiteHardcorePlayed = guessHistory.length > 0 && ballKnowledgeDailyAlreadyPlayed;
-    // A saved partial row can mark the puzzle "already played" mid-run — still persist guesses.
+    // A saved partial row can mark the puzzle "already played" mid-run, so still persist guesses.
     if (gameMode === 'daily' && dailyAlreadyPlayed && !midRunDespiteDailyPlayed) return;
     if (gameMode === 'ballKnowledgeDaily' && ballKnowledgeDailyAlreadyPlayed && !midRunDespiteHardcorePlayed) return;
     if (guessHistory.length === 0) {
-      try {
-        const cur = parseMantleInProgressDraft(localStorage.getItem(IN_PROGRESS_DRAFT_KEY));
-        if (cur && cur.mode === gameMode && cur.dailyNumber === activeDailyNumber) clearInProgressDraftStorage();
-      } catch {}
+      setGuessScoresVersion(DATA_VERSION);
       return;
     }
-    const draft = {
+    writeDraft({
       v: MANTLE_IN_PROGRESS_DRAFT_VERSION,
       mode: gameMode,
       activeDailyIndex,
@@ -779,11 +934,9 @@ const NBAGuessGame = () => {
       targetMaxSimilar,
       prefetchedTargetTop5,
       prefetchedTargetTop5For,
+      dataVersion: guessScoresVersion,
       savedAt: new Date().toISOString(),
-    };
-    try {
-      localStorage.setItem(IN_PROGRESS_DRAFT_KEY, JSON.stringify(draft));
-    } catch {}
+    });
     // Intentionally omit prefetched top5 deps: they change often; we snapshot them whenever guessHistory updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- prefetchedTargetTop5(For) read from latest render
   }, [
@@ -798,8 +951,7 @@ const NBAGuessGame = () => {
     ballKnowledgeDailyAlreadyPlayed,
     targetPlayer,
     targetMaxSimilar,
-    clearInProgressDraftStorage,
-    IN_PROGRESS_DRAFT_KEY,
+    guessScoresVersion,
   ]);
 
   useEffect(() => {
@@ -865,6 +1017,7 @@ const NBAGuessGame = () => {
       setDailyCompletions(readDailyCompletionsFromLocalStorage(DAILY_COMPLETIONS_KEY));
       setBallKnowledgeDailyCompletions(readBallKnowledgeDailyFromLocalStorage(BALL_KNOWLEDGE_DAILY_KEY));
     }
+    removeOutdatedDataCaches();
   }, []);
 
   const resetPuzzleState = () => {
@@ -878,10 +1031,17 @@ const NBAGuessGame = () => {
     setSuggestions([]);
     setShowSuggestions(false);
     setSelectedSuggestionIndex(-1);
-    bestPrevRef.current = null;
     setBestSoFar(null);
     setBestDelta(null);
   };
+
+  // The puzzle on screen changed (picked another day, switched mode, or midnight passed): empty the
+  // board before any effect runs, so its guesses can't be saved under the new puzzle.
+  const [boardSlot, setBoardSlot] = useState(activeSlot);
+  if (boardSlot !== activeSlot) {
+    setBoardSlot(activeSlot);
+    resetPuzzleState();
+  }
 
   // Track best score (+delta when it improves).
   useEffect(() => {
@@ -945,27 +1105,11 @@ const NBAGuessGame = () => {
   // Sync daily targets when you pick a past day (this was the main "past mantles" bug).
   useEffect(() => {
     if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
-    if (skipNextDailySyncResetRef.current === activeDailyIndex) {
-      skipNextDailySyncResetRef.current = null;
+    // This puzzle has a saved unfinished run: the restore effect below fills the board, so don't wipe it here.
+    if (readDraft(gameMode, activeDailyNumber)) {
       void fetchDailyCeiling();
       return;
     }
-    // If localStorage already has an in-progress draft for this exact puzzle, do not wipe React state.
-    // Otherwise a re-mount can re-run this effect and clear guesses before the draft restore effect runs.
-    try {
-      const raw = localStorage.getItem(IN_PROGRESS_DRAFT_KEY);
-      const d = parseMantleInProgressDraft(raw);
-      if (
-        d &&
-        d.mode === gameMode &&
-        Number(d.dailyNumber) === activeDailyNumber &&
-        Array.isArray(d.guessHistory) &&
-        d.guessHistory.length > 0
-      ) {
-        void fetchDailyCeiling();
-        return;
-      }
-    } catch {}
     // Keep daily/hardcore answers server-side (prevents casual console peeking).
     setTargetPlayer('');
     resetPuzzleState();
@@ -977,36 +1121,26 @@ const NBAGuessGame = () => {
   useEffect(() => {
     if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
 
-    // Live run in memory — never clear draft or reconcile against cloud from this effect.
+    // Live run in memory: never clear the draft from this effect.
     if (guessHistory.length > 0 && !gameWon && !showAnswer) return;
 
     const playedMap = gameMode === 'daily' ? dailyCompletions : ballKnowledgeDailyCompletions;
-    let raw = null;
-    try {
-      raw = localStorage.getItem(IN_PROGRESS_DRAFT_KEY);
-    } catch {}
-    const d = parseMantleInProgressDraft(raw);
-    const draftMidGame =
-      d &&
-      d.mode === gameMode &&
-      Array.isArray(d.guessHistory) &&
-      d.guessHistory.length > 0;
+    const d = readDraft(gameMode, activeDailyNumber);
     const todayEntry = playedMap?.[String(activeDailyNumber)];
     const todayIsRevealOnly =
       typeof todayEntry === 'object' &&
       todayEntry != null &&
       todayEntry.won === false &&
       !isMantleCompletionInProgress(todayEntry);
-    // Hydrate can attach a linked guest *reveal* row for today while this tab is still mid-guess.
+    // A saved *reveal* row for today can exist while this tab is still mid-guess.
     // Treat that as "not played" so we restore the draft instead of wiping it.
     let played =
       (gameMode === 'daily' ? dailyAlreadyPlayed : ballKnowledgeDailyAlreadyPlayed) &&
-      !(todayIsRevealOnly && draftMidGame && d?.dailyNumber === activeDailyNumber);
+      !(todayIsRevealOnly && d);
     // A saved completion row may be stale (shorter history) vs this tab's draft.
     if (
       played &&
-      draftMidGame &&
-      d?.dailyNumber === activeDailyNumber &&
+      d &&
       todayEntry &&
       d.guessHistory.length > guessCountFromMantleCompletionEntry(todayEntry)
     ) {
@@ -1014,104 +1148,115 @@ const NBAGuessGame = () => {
     }
 
     if (played) {
-      clearInProgressDraftStorage();
+      clearActiveDraft();
       return;
     }
 
-    if (!d || d.mode !== gameMode) return;
-    if (playedMap && playedMap[String(d.dailyNumber)] != null) {
-      const ent = playedMap[String(d.dailyNumber)];
-      const entryIsWin = typeof ent === 'object' && ent != null && ent.won !== false;
-      if (entryIsWin) {
-        const draftBeatsCloudWin =
-          draftMidGame &&
-          d &&
-          d.dailyNumber === activeDailyNumber &&
-          d.guessHistory.length > guessCountFromMantleCompletionEntry(ent);
-        if (!draftBeatsCloudWin) {
-          clearInProgressDraftStorage();
-          return;
-        }
-      }
-      const entryIsRevealOnly =
-        typeof ent === 'object' && ent != null && ent.won === false && !isMantleCompletionInProgress(ent);
-      const draftAheadOfCloud =
-        draftMidGame &&
-        d.dailyNumber === activeDailyNumber &&
-        d.guessHistory.length > guessCountFromMantleCompletionEntry(ent);
-      const keepDraft =
-        (entryIsRevealOnly && draftMidGame && d.dailyNumber === activeDailyNumber) || draftAheadOfCloud;
-      if (!keepDraft) {
-        clearInProgressDraftStorage();
-        return;
-      }
-    }
-
-    if (d.activeDailyIndex !== activeDailyIndex) {
-      skipNextDailySyncResetRef.current = d.activeDailyIndex;
-      setSelectedDailyIndexOverride(d.activeDailyIndex === todayDailyIndex ? null : d.activeDailyIndex);
+    if (!d) return;
+    // An older partial row saved with at least as many guesses wins (the completion effect below shows it).
+    if (isMantleCompletionInProgress(todayEntry) && d.guessHistory.length <= guessCountFromMantleCompletionEntry(todayEntry)) {
+      clearActiveDraft();
       return;
     }
-
-    if (d.dailyNumber !== activeDailyNumber) {
-      clearInProgressDraftStorage();
-      return;
-    }
-
-    if (d.guessHistory.length === 0) return;
 
     setGuessHistory(d.guessHistory);
     setGuessCount(d.guessCount);
     if (d.targetPlayer) setTargetPlayer(d.targetPlayer);
     else setTargetPlayer('');
-    if (typeof d.targetMaxSimilar === 'number') setTargetMaxSimilar(d.targetMaxSimilar);
+    const scoredWithCurrentData = d.dataVersion === DATA_VERSION;
+    setGuessScoresVersion(d.dataVersion);
+    if (scoredWithCurrentData && typeof d.targetMaxSimilar === 'number') setTargetMaxSimilar(d.targetMaxSimilar);
     else setTargetMaxSimilar(null);
-    if (d.prefetchedTargetTop5?.length) setPrefetchedTargetTop5(d.prefetchedTargetTop5);
+    if (scoredWithCurrentData && d.prefetchedTargetTop5?.length) setPrefetchedTargetTop5(d.prefetchedTargetTop5);
     else setPrefetchedTargetTop5([]);
-    setPrefetchedTargetTop5For(d.prefetchedTargetTop5For || null);
+    setPrefetchedTargetTop5For(scoredWithCurrentData ? d.prefetchedTargetTop5For || null : null);
 
     void fetchDailyCeilingRef.current?.();
   }, [
     gameMode,
     activeDailyNumber,
-    activeDailyIndex,
     dailyAlreadyPlayed,
     ballKnowledgeDailyAlreadyPlayed,
-    todayDailyIndex,
     dailyCompletions,
     ballKnowledgeDailyCompletions,
-    clearInProgressDraftStorage,
+    clearActiveDraft,
     guessHistory.length,
     gameWon,
     showAnswer,
   ]);
 
+  // The player data changed while this run was in progress: score its guesses again so they match
+  // the current ceiling. Guesses, their order and the count are kept. If a request fails, the old
+  // scores stay and the next page load tries again. Finished games keep the scores they ended with.
+  useEffect(() => {
+    if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
+    if (guessScoresVersion === DATA_VERSION || guessHistory.length === 0 || gameWon || showAnswer) return;
+    let cancelled = false;
+    (async () => {
+      const rescored = new Map();
+      const guessedNames = guessHistory.map((g) => g.name);
+      try {
+        for (let i = 0; i < guessedNames.length; i += 6) {
+          await Promise.all(
+            guessedNames.slice(i, i + 6).map(async (name) => {
+              try {
+                const r = await fetchJsonWithRetry(`${SECURE_API_BASE}/guess`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json; charset=utf-8' },
+                  body: JSON.stringify({
+                    guess: name,
+                    mode: gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily',
+                    dailyNumber: activeDailyNumber,
+                  }),
+                });
+                const samePlayer = foldPlayerName(r?.matched_name) === foldPlayerName(playerForAlias(name) || name);
+                if (samePlayer && typeof r.score === 'number') rescored.set(name, r);
+              } catch (e) {
+                if (e?.status !== 400) throw e; // 400: name no longer in the data, keep its old score
+              }
+            })
+          );
+          if (cancelled) return;
+        }
+      } catch {
+        return;
+      }
+      // Only possible if the puzzle's answer itself was changed: take that guess off the board
+      // so it can be guessed again for the win (repeat guesses are otherwise ignored).
+      const isNowAnswer = (g) => rescored.get(g.name)?.score === 100;
+      const removed = guessHistory.filter(isNowAnswer).length;
+      if (removed === guessHistory.length) clearActiveDraft(); // empty board: nothing left to restore
+      setGuessHistory((prev) =>
+        prev
+          .filter((g) => !isNowAnswer(g))
+          .map((g) => {
+            const r = rescored.get(g.name);
+            return r ? { ...g, name: r.matched_name, score: r.score, breakdown: r.breakdown || {} } : g;
+          })
+      );
+      if (removed) setGuessCount((prev) => Math.max(0, prev - removed));
+      setGuessScoresVersion(DATA_VERSION);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restarts when a guess is added; fetch helpers are stable in behavior
+  }, [guessScoresVersion, gameMode, activeDailyNumber, guessHistory.length, gameWon, showAnswer]);
+
   // If the selected daily is already completed, restore its end-state (including Top 5).
   useEffect(() => {
     if (gameMode !== 'daily' && gameMode !== 'ballKnowledgeDaily') return;
     const completion = getActiveCompletionEntry();
-    const cloudSaysWon = completion && completion.won !== false;
+    const savedAsWon = completion && completion.won !== false;
 
-    let draftRawForCompletion = null;
-    try {
-      draftRawForCompletion = localStorage.getItem(IN_PROGRESS_DRAFT_KEY);
-    } catch {}
-    const draftForCompletion = parseMantleInProgressDraft(draftRawForCompletion);
-    const draftMatchesPuzzle =
-      draftForCompletion &&
-      draftForCompletion.mode === gameMode &&
-      draftForCompletion.dailyNumber === activeDailyNumber &&
-      Array.isArray(draftForCompletion.guessHistory) &&
-      draftForCompletion.guessHistory.length > 0;
+    const draftForCompletion = readDraft(gameMode, activeDailyNumber);
 
-    // A stale/short saved row may mark today "played" — still in-progress
+    // A stale/short saved row may mark today "played" but still in-progress
     // if this tab (or draft) has more guesses than that row, or if a local draft exists before restore runs.
     const inProgress =
-      !cloudSaysWon &&
+      !savedAsWon &&
       !gameWon &&
       !showAnswer &&
       (guessHistory.length > 0 ||
-        (draftMatchesPuzzle &&
+        (draftForCompletion &&
           (!completion ||
             (completion.won === false &&
               draftForCompletion.guessHistory.length >
@@ -1126,7 +1271,7 @@ const NBAGuessGame = () => {
     setGuessHistory(restoredHistory);
     setGuessCount(typeof completion?.guesses === 'number' ? completion.guesses : restoredHistory.length);
 
-    // Partial in-progress (won=false, no answer yet): keep playing — do not open reveal UI.
+    // Partial in-progress (won=false, no answer yet): keep playing, do not open reveal UI.
     if (isMantleCompletionInProgress(completion)) {
       setGameWon(false);
       setShowAnswer(false);
@@ -1207,6 +1352,7 @@ const NBAGuessGame = () => {
       }
     })();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the omitted helpers are recreated every render
   }, [
     gameMode,
     activeDailyNumber,
@@ -1256,7 +1402,8 @@ const NBAGuessGame = () => {
 
       if (mode === 'easy') {
         // All Stars 1986 or Later: use cleaned list from allStarPlayers.js only
-        return isAllStarPlayerName(playerName);
+        // (it ignores digits, so "Name (1990)" needs an exact match to not count as a different "Name").
+        return hasYearSuffix(playerName) ? NBA_ALL_STAR_NAMES.includes(playerName) : isAllStarPlayerName(playerName);
       }
 
       if (!player) {
@@ -1316,27 +1463,26 @@ const NBAGuessGame = () => {
       } else {
         setTargetMaxSimilar(null);
       }
-    } catch (e) {
+    } catch {
       if (reqId !== fetchTargetMaxSimilarity._reqId) return;
       setTargetMaxSimilar(null);
       setPrefetchedTargetTop5([]);
       setPrefetchedTargetTop5For(null);
     } finally {
-      if (reqId !== fetchTargetMaxSimilarity._reqId) return;
-      setPrefetchedTargetTop5Loading(false);
+      if (reqId === fetchTargetMaxSimilarity._reqId) setPrefetchedTargetTop5Loading(false);
     }
   };
 
   const startNewGame = () => {
     let chosenPlayer;
     if (gameMode === 'daily') {
-      clearInProgressDraftStorage();
+      clearActiveDraft();
       // Daily answer is server-side.
       setTargetPlayer('');
       setTargetMaxSimilar(null);
       fetchDailyCeiling();
     } else if (gameMode === 'ballKnowledgeDaily') {
-      clearInProgressDraftStorage();
+      clearActiveDraft();
       // Hardcore answer is server-side.
       setTargetPlayer('');
       setTargetMaxSimilar(null);
@@ -1410,11 +1556,6 @@ const NBAGuessGame = () => {
   };
 
   const handleModeChange = (newMode) => {
-    if (gameMode === 'daily' || gameMode === 'ballKnowledgeDaily') {
-      if (!(newMode === 'daily' || newMode === 'ballKnowledgeDaily') || newMode !== gameMode) {
-        clearInProgressDraftStorage();
-      }
-    }
     setGameMode(newMode);
 
     // Filter players based on new mode
@@ -1487,21 +1628,15 @@ const NBAGuessGame = () => {
         } else {
           setTargetPlayer((prev) => (pool.includes(prev) ? prev : pool[Math.floor(Math.random() * pool.length)]));
         }
-        setBackendWarming(false);
       }
 
       try {
         // 2) Load player names (fast endpoint) and update UI immediately.
-        // Only show warming indicator when we don't already have a warm cache render.
-        if (!hasWarmCache) setBackendWarming(true);
         let playerNames = null;
         try {
-          playerNames = await fetchJsonWithRetry(`${API_BASE}/players`, {}, { timeoutMs: 9000, retries: 1, retryDelayMs: 700 });
-          backendLastWarmTsRef.current = Date.now();
+          playerNames = await fetchJsonWithRetry(`${API_BASE}/players?v=${DATA_VERSION}`, {}, { timeoutMs: 9000, retries: 1, retryDelayMs: 700 });
         } catch {
-          playerNames = await fetchJsonWithRetry(`${API_BASE}/player_awards`, {}, { timeoutMs: 9000, retries: 1, retryDelayMs: 700 });
-        } finally {
-          setBackendWarming(false);
+          playerNames = await fetchJsonWithRetry(`${API_BASE}/player_awards?v=${DATA_VERSION}`, {}, { timeoutMs: 9000, retries: 1, retryDelayMs: 700 });
         }
         writePlayersCache(playerNames);
         const sortedPlayers = [...playerNames].sort();
@@ -1522,7 +1657,7 @@ const NBAGuessGame = () => {
         (async () => {
           try {
             const fullData = await fetchJsonWithRetry(
-              `${API_BASE}/players_data?v=2`,
+              `${API_BASE}/players_data?v=${DATA_VERSION}`,
               {},
               { timeoutMs: 20000, retries: 1, retryDelayMs: 900 }
             );
@@ -1543,7 +1678,6 @@ const NBAGuessGame = () => {
           }
         })();
       } catch (error) {
-        setBackendWarming(false);
         console.error('Could not load players from API, using fallback:', error);
         const fallback = modernPlayers;
         setAllPlayers(fallback);
@@ -1560,16 +1694,7 @@ const NBAGuessGame = () => {
     };
 
     loadPlayerNames();
-  }, []);
-
-  useEffect(() => {
-    warmBackend({ background: true }).catch(() => {});
-    const id = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      warmBackend({ force: true, background: true }).catch(() => {});
-    }, 1000 * 60 * 4);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on page load
   }, []);
 
   // Load player headshots (from public/player-images.json, built by scripts/fetch-nba-player-images.js)
@@ -1584,7 +1709,7 @@ const NBAGuessGame = () => {
         for (const [name, entry] of Object.entries(data)) {
           if (!entry || !entry.imageUrl) continue;
           byNormalized[name] = entry;
-          byNormalized[normalizePlayerName(name)] = entry;
+          byNormalized[foldPlayerName(name)] = entry;
         }
         setPlayerImagesMap(byNormalized);
       })
@@ -1594,70 +1719,12 @@ const NBAGuessGame = () => {
 
   const getPlayerImage = (name) => {
     if (!name || !playerImagesMap) return null;
-    const entry = playerImagesMap[name] ?? playerImagesMap[normalizePlayerName(name)];
-    return entry?.imageUrl ?? null;
+    return playerImagesMap[name] ?? playerImagesMap[foldPlayerName(name)] ?? null;
   };
 
   const renderPlayerAvatar = (name, { size = 40, radius = 8 } = {}) => {
-    const img = getPlayerImage(name);
-    if (img) {
-      return (
-        <img
-          src={img}
-          alt={`${name} headshot`}
-          loading="lazy"
-          decoding="async"
-          style={{ width: size, height: size, borderRadius: radius, objectFit: 'cover', flexShrink: 0 }}
-        />
-      );
-    }
-
-    const label = String(name || '').trim() ? `No photo: ${String(name).trim()}` : 'Player silhouette';
-    const s = Math.max(12, Math.round(size * 0.52));
-    return (
-      <div
-        role="img"
-        aria-label={label}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: radius,
-          background: 'rgba(59, 130, 246, 0.14)',
-          border: '1px solid rgba(59, 130, 246, 0.32)',
-          display: 'grid',
-          placeItems: 'center',
-          flexShrink: 0,
-          overflow: 'hidden',
-          color: 'rgba(148, 163, 184, 0.85)',
-        }}
-      >
-        <svg
-          width={s}
-          height={s}
-          viewBox="0 0 48 48"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          {/* Outline-only bust when no headshot (empty silhouette) */}
-          <circle
-            cx="24"
-            cy="17"
-            r="10.25"
-            stroke="currentColor"
-            strokeWidth="2"
-            opacity="0.72"
-          />
-          <path
-            d="M9.5 45.5c1.2-8.8 7.8-15.2 14.5-15.2s13.3 6.4 14.5 15.2"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            opacity="0.72"
-          />
-        </svg>
-      </div>
-    );
+    const image = getPlayerImage(name);
+    return <PlayerAvatar name={name} src={image?.imageUrl} pos={image?.pos} size={size} radius={radius} />;
   };
 
   const triggerInputShake = () => {
@@ -1670,9 +1737,9 @@ const NBAGuessGame = () => {
     // Invalidate any in-flight non-daily ceiling prefetches.
     fetchTargetMaxSimilarity._reqId = (fetchTargetMaxSimilarity._reqId || 0) + 1;
     const modeKey = gameMode === 'ballKnowledgeDaily' ? 'hardcore' : 'daily';
-    const ceilingCacheKey = key(`nba-mantle-daily-ceiling-${modeKey}-${activeDailyNumber}`);
+    const ceilingCacheKey = dataCacheKey(`nba-mantle-daily-ceiling-${modeKey}-${activeDailyNumber}`);
     let cachedCeiling = null;
-    // Daily answers are deterministic, so cached ceilings are safe to reuse.
+    // The ceiling only changes with the player data, and the key carries DATA_VERSION, so it is safe to reuse.
     try {
       const raw = localStorage.getItem(ceilingCacheKey);
       if (raw != null) {
@@ -1690,12 +1757,10 @@ const NBAGuessGame = () => {
       setTargetMaxSimilar(null);
     }
 
-    // If we already have a deterministic cached ceiling for this day+mode,
-    // avoid re-requesting a flaky upstream and keep startup instant.
+    // Already cached for this day + mode: skip the request so startup stays instant.
     if (typeof cachedCeiling === 'number') return;
 
     try {
-      void warmBackend({ background: true });
       const r = await fetchJsonWithRetry(
         `${SECURE_API_BASE}/ceiling`,
         {
@@ -1706,15 +1771,10 @@ const NBAGuessGame = () => {
         { timeoutMs: 20000, retries: 1, retryDelayMs: 700 }
       );
       const ceiling = typeof r?.ceiling === 'number' ? r.ceiling : null;
-      setTargetMaxSimilar(ceiling);
+      if (activeSlotRef.current === activeSlot) setTargetMaxSimilar(ceiling);
       try { localStorage.setItem(ceilingCacheKey, JSON.stringify({ ceiling })); } catch {}
     } catch {
-      // Keep showing cached value when upstream is flaky.
-      if (typeof cachedCeiling === 'number') {
-        setTargetMaxSimilar(cachedCeiling);
-      } else {
-        setTargetMaxSimilar(null);
-      }
+      if (activeSlotRef.current === activeSlot) setTargetMaxSimilar(null);
     }
   };
 
@@ -1734,7 +1794,6 @@ const NBAGuessGame = () => {
 
     try {
       const isDailyLike = gameMode === 'daily' || gameMode === 'ballKnowledgeDaily';
-      void warmBackend({ background: true });
       const result = await fetchJsonWithRetry(
         isDailyLike ? `${SECURE_API_BASE}/guess` : `${API_BASE}/guess`,
         {
@@ -1751,6 +1810,10 @@ const NBAGuessGame = () => {
         { timeoutMs: 25000, retries: 1, retryDelayMs: 800 }
       );
 
+      if (activeSlotRef.current !== activeSlot) {
+        setLoading(false);
+        return; // moved to another puzzle while waiting
+      }
       const { score, matched_name, breakdown, top_5 } = result;
       const resolvedAnswerFromResult = typeof result?.answer === 'string' ? result.answer : '';
       const resolvedAnswer = score === 100 && resolvedAnswerFromResult ? resolvedAnswerFromResult : targetPlayer;
@@ -1801,7 +1864,7 @@ const NBAGuessGame = () => {
                 try {
                   localStorage.setItem(DAILY_COMPLETIONS_KEY, JSON.stringify(next));
                 } catch {}
-                clearInProgressDraftStorage();
+                clearActiveDraft();
               }
             } else if (gameMode === 'ballKnowledgeDaily') {
               const dateStr = isPastDailySelected
@@ -1820,7 +1883,7 @@ const NBAGuessGame = () => {
                 try {
                   localStorage.setItem(BALL_KNOWLEDGE_DAILY_KEY, JSON.stringify(next));
                 } catch {}
-                clearInProgressDraftStorage();
+                clearActiveDraft();
               }
             }
           }
@@ -1849,7 +1912,7 @@ const NBAGuessGame = () => {
         pushToast(`Couldn't find "${guess.trim()}". Pick a name from the dropdown.`, 'error', 6000);
         triggerInputShake();
       } else {
-        setError(backendWarming ? 'Waking up the server… try again in a moment.' : 'Connection error. Please check your internet connection and try again.');
+        setError('Connection error. Please check your internet connection and try again.');
         console.error('API Error:', err);
       }
     }
@@ -1865,7 +1928,6 @@ const NBAGuessGame = () => {
     let top5Now = [];
     let revealedAnswer = '';
     try {
-      void warmBackend({ background: true });
       if (!isDailyLike && prefetchedTargetTop5For === targetPlayer && Array.isArray(prefetchedTargetTop5) && prefetchedTargetTop5.length > 0) {
         top5Now = prefetchedTargetTop5;
       } else if (isDailyLike) {
@@ -1879,7 +1941,7 @@ const NBAGuessGame = () => {
           { timeoutMs: 25000, retries: 1, retryDelayMs: 800 }
         );
         revealedAnswer = typeof r?.answer === 'string' ? r.answer : '';
-        if (revealedAnswer) setTargetPlayer(revealedAnswer);
+        if (revealedAnswer && activeSlotRef.current === activeSlot) setTargetPlayer(revealedAnswer);
         top5Now = Array.isArray(r?.top_5) ? r.top_5 : [];
       } else {
         const result = await fetchJsonWithRetry(
@@ -1902,6 +1964,10 @@ const NBAGuessGame = () => {
       console.error('Error fetching top 5:', err);
     }
 
+    if (activeSlotRef.current !== activeSlot) {
+      setLoading(false);
+      return; // moved to another puzzle while waiting
+    }
     if (isDailyLike && !revealedAnswer) {
       revealedAnswer = getResolvedAnswerForModeIndex(gameMode, activeDailyIndex);
       if (revealedAnswer) setTargetPlayer(revealedAnswer);
@@ -1926,7 +1992,7 @@ const NBAGuessGame = () => {
         try {
           localStorage.setItem(DAILY_COMPLETIONS_KEY, JSON.stringify(next));
         } catch {}
-        clearInProgressDraftStorage();
+        clearActiveDraft();
       }
     } else if (gameMode === 'ballKnowledgeDaily') {
       const dateStr = isPastDailySelected
@@ -1944,7 +2010,7 @@ const NBAGuessGame = () => {
         try {
           localStorage.setItem(BALL_KNOWLEDGE_DAILY_KEY, JSON.stringify(next));
         } catch {}
-        clearInProgressDraftStorage();
+        clearActiveDraft();
       }
     }
     setLoading(false);
@@ -2026,7 +2092,6 @@ const NBAGuessGame = () => {
     const mode = override?.mode ?? gameMode;
     const dailyNumber = override?.dailyNumber ?? activeDailyNumber;
     const guesses = override?.guesses ?? guessCount;
-    const answer = override?.answer ?? targetPlayer;
     const top5 = Array.isArray(override?.top5) ? override.top5 : top5Players;
     const history = Array.isArray(override?.guessHistory) ? override.guessHistory : guessHistory;
     const scores = history
@@ -2512,7 +2577,7 @@ const NBAGuessGame = () => {
               </div>
             )}
             <div className="game-header__season-note" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.84rem', margin: '0 0 4px', lineHeight: 1.25 }}>
-              Data through the <strong>2025-2026</strong> NBA season (no current season info yet).
+              Includes the current <strong>{DATA_STATUS.season}</strong> NBA season so far (as of {DATA_STATUS.asOf}).
             </div>
           </div>
 
@@ -2821,7 +2886,7 @@ const NBAGuessGame = () => {
                 <span className="nm-status-mystery" style={{ color: '#94a3b8', fontWeight: 700 }}>Mystery Player: ???</span>
               )}
               {(gameWon || showAnswer) && (
-                <span style={{ color: '#10b981', fontWeight: 800 }}>Answer: {targetPlayer}</span>
+                <span style={{ color: '#10b981', fontWeight: 800 }}>Answer: {targetPlayer || getEndScreenModel()?.answer}</span>
               )}
             </div>
 
@@ -2961,8 +3026,12 @@ const NBAGuessGame = () => {
                               const d = new Date(iso + 'T12:00:00');
                               if (!isNaN(d.getTime())) displayDate = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                             } catch {}
-                            const dailyEntry = dailyCompletions[String(num)];
-                            const hardcoreEntry = ballKnowledgeDailyCompletions[String(num)];
+                            const unfinished = (mode) => {
+                              const d = readDraft(mode, num);
+                              return d ? { won: false, answer: '', guesses: d.guessCount, guessHistory: d.guessHistory } : null;
+                            };
+                            const dailyEntry = dailyCompletions[String(num)] ?? unfinished('daily');
+                            const hardcoreEntry = ballKnowledgeDailyCompletions[String(num)] ?? unfinished('ballKnowledgeDaily');
                             const isSelected = selectedDailyIndexOverride === idx || (selectedDailyIndexOverride == null && idx === todayDailyIndex);
                             return (
                               <button
@@ -3170,7 +3239,7 @@ const NBAGuessGame = () => {
                         displayDate = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                       }
                     } catch {}
-                    // Display in saved order only (chronological—never sort)
+                    // Display in saved order only (chronological, never sort)
                     const history = Array.isArray(entry?.guessHistory) ? entry.guessHistory : [];
                     const top5 = Array.isArray(entry?.top5) ? entry.top5 : [];
                     return (
@@ -3204,7 +3273,7 @@ const NBAGuessGame = () => {
                                 }}
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                                  <span style={{ fontWeight: '600', color: '#f1f5f9' }}>{idx + 1}. {item.name}</span>
+                                  <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: '600', color: '#f1f5f9' }}>{renderPlayerAvatar(item.name, { size: 28, radius: 6 })}{idx + 1}. {item.name}</span>
                                   <span style={{ color: getScoreColor(item.score), fontWeight: 'bold', fontSize: '14px' }}>{item.score}/100</span>
                                 </div>
                                 <ScoreBar score={item.score} showLabel={false} />
@@ -3231,7 +3300,7 @@ const NBAGuessGame = () => {
                                   }}
                                 >
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{idx + 1}. {name || 'Unknown'}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 600, color: '#f1f5f9' }}>{renderPlayerAvatar(name, { size: 28, radius: 6 })}{idx + 1}. {name || 'Unknown'}</span>
                                     <span style={{ color: getScoreColor(score), fontWeight: 'bold', fontSize: '14px' }}>
                                       {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '-'}
                                     </span>
@@ -3446,7 +3515,7 @@ const NBAGuessGame = () => {
                                 }}
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                                  <span style={{ fontWeight: '600', color: '#f1f5f9' }}>{idx + 1}. {item.name}</span>
+                                  <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: '600', color: '#f1f5f9' }}>{renderPlayerAvatar(item.name, { size: 28, radius: 6 })}{idx + 1}. {item.name}</span>
                                   <span style={{ color: getScoreColor(item.score), fontWeight: 'bold', fontSize: '14px' }}>{item.score}/100</span>
                                 </div>
                                 <ScoreBar score={item.score} showLabel={false} />
@@ -3473,7 +3542,7 @@ const NBAGuessGame = () => {
                                   }}
                                 >
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{idx + 1}. {name || 'Unknown'}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 600, color: '#f1f5f9' }}>{renderPlayerAvatar(name, { size: 28, radius: 6 })}{idx + 1}. {name || 'Unknown'}</span>
                                     <span style={{ color: getScoreColor(score), fontWeight: 'bold', fontSize: '14px' }}>
                                       {Number.isFinite(Number(score)) ? `${Number(score)}/100` : '-'}
                                     </span>
@@ -4013,6 +4082,18 @@ const NBAGuessGame = () => {
                 </div>
               </div>
 
+              <p style={{ margin: '0 0 14px', color: '#94a3b8', fontSize: '0.85rem' }}>
+                Player photos: NBA.com and Wikimedia Commons.{' '}
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/photo-credits.html`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#93c5fd' }}
+                >
+                  Photo credits
+                </a>
+              </p>
+
               <div className="nm-more-games">
                 <div className="nm-more-games__kicker">More games</div>
                 <a
@@ -4031,7 +4112,7 @@ const NBAGuessGame = () => {
                 </a>
                 <a
                   className="nm-more-games__card"
-                  href="https://nba-budget-ball.vercel.app/"
+                  href="https://budgetball.joshuamoy.com/"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -4271,11 +4352,15 @@ const NBAGuessGame = () => {
                         setSelectedSuggestionIndex(-1);
                         
                         if (value.length > 0) {
-                          const normQuery = normalizePlayerName(value);
+                          const normQuery = foldPlayerName(value);
                           const filtered = allPlayers.filter(name =>
                             !name.includes('?') &&
-                            normalizePlayerName(name).includes(normQuery)
+                            foldPlayerName(name).includes(normQuery)
                           ).slice(0, 8);
+                          // Nicknames and former names only when no actual name matches, so they never crowd out real ones.
+                          if (filtered.length === 0) {
+                            filtered.push(...playersWithAliasLike(value).filter((name) => allPlayers.includes(name)));
+                          }
                           const sorted = [...filtered].sort((a, b) => a.localeCompare(b));
                           setSuggestions(sorted);
                           setShowSuggestions(true);
@@ -4550,7 +4635,7 @@ const NBAGuessGame = () => {
             )}
           </div>
 
-          {/* Guess history — always visible so new guesses appear immediately */}
+          {/* Guess history: always visible so new guesses appear immediately */}
           <div className="guess-history-aside">
             <>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
@@ -4770,6 +4855,10 @@ const NBAGuessGame = () => {
               </>
           </div>
         </div>
+        {/* Phones only: the header hides the version and season note there. */}
+        <p className="nm-phone-footer">
+          Version {APP_VERSION} · {DATA_STATUS.season} season so far, as of {DATA_STATUS.asOf}
+        </p>
       </div>
     </div>
 

@@ -1,7 +1,7 @@
 {
   "name": "nba-mantle",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "refresh:player-images": "node scripts/fetch-nba-player-images.js --targetsFrom=gameplayLists",
+    "check:answers": "node scripts/check-answers.mjs",
     "healthcheck": "node scripts/healthcheck.js",
     "verify:draft": "node scripts/verify-mantle-draft-invariants.mjs"
   },

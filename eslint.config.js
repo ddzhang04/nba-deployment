@@ -23,11 +23,22 @@ export default [
     rules: {
       ...js.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
+      // Best-effort localStorage / scroll calls are allowed to fail silently.
+      'no-empty': ['error', { allowEmptyCatch: true }],
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    // Set at build time in vite.config.js.
+    files: ['src/**/*.{js,jsx}'],
+    languageOptions: { globals: { __APP_VERSION__: 'readonly', __DATA_VERSION__: 'readonly' } },
+  },
+  {
+    files: ['api/**/*.js', 'scripts/**/*.{js,mjs}', '**/*.config.js'],
+    languageOptions: { globals: globals.node },
   },
 ]

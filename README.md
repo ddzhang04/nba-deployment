@@ -1,6 +1,6 @@
 # NBA Mantle
 
-Guess a mystery NBA player by similarity scores — Wordle-style.  
+Guess a mystery NBA player by similarity scores, Wordle-style.  
 Live: [https://nba-deployment.vercel.app/](https://nba-deployment.vercel.app/)
 
 ## Setup
@@ -14,12 +14,12 @@ Deploy: push to GitHub; Vercel builds the site and the `api/` functions.
 ## Stack
 
 - React 19 + Vite  
-- Vercel `api/` — player list, similarity scoring, and daily guess / reveal / ceiling (keeps answers off the client)
+- Vercel `api/`: player list, similarity scoring, and daily guess / reveal / ceiling (keeps answers off the client)
 
 ## Game modes
 
-- **Daily** / **Hardcore Daily** — shared calendar puzzles  
-- **All Stars 1986+**, **Classic**, **All** — random mystery players from the pool  
+- **Daily** / **Hardcore Daily**: shared calendar puzzles  
+- **All Stars 1986+**, **Classic**, **All**: random mystery players from the pool  
 
 ## Local dev
 
@@ -33,13 +33,20 @@ Open the URL Vite prints (usually port 5173).
 
 ## `api/` routes
 
-- `POST /api/guess`, `POST /api/reveal`, `POST /api/ceiling` — daily/hardcore  
+- `POST /api/guess`, `POST /api/reveal`, `POST /api/ceiling`: daily/hardcore  
 - `GET /api/players`, `/api/player_awards`, `/api/players_data`, `/api/health`
 
 ## Edit daily puzzles
 
-- `src/data/dailyPlayers.js` — `DAILY_PLAYERS`, `DAILY_PUZZLE_EPOCH`  
-- `src/data/ballKnowledgeDailyPlayers.js` — hardcore rotation  
+- `src/data/dailyPlayers.js`: `DAILY_PLAYERS`, `DAILY_PUZZLE_EPOCH`  
+- `src/data/ballKnowledgeDailyPlayers.js`: hardcore rotation  
+
+## Version number and player data
+
+- **Version:** change `"version"` in `package.json` (`npm version minor --no-git-tag-version` also updates `package-lock.json`). The header label comes from it at build time: `1.2.0` shows as "Version v1.2".
+- **Season note:** when `api/_data` gets new data, update `DATA_STATUS` at the top of `src/App.jsx`.
+- **Cached scores:** nothing to do. The build fingerprints the player data, scoring code and daily lists, and browsers drop lists and similarity ranges cached from an older fingerprint. A daily in progress keeps its guesses and gets them scored again.
+- **Do not** change `STORAGE_RESET_VERSION` for an update. It erases every player's progress, streaks and history.
 
 ## Optional: static app without same-origin `/api`
 

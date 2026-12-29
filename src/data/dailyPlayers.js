@@ -7,8 +7,9 @@
  *   shares the same daily number at the same moment.
  * - Day 0 = first day (epoch date below), Day 1 = next day, etc.
  * - Each day maps to the player at that index in the array below.
- * - To add more dailies: add names to the DAILY_PLAYERS array. Order matters:
- *   Index 0 = Day 0, Index 1 = Day 1, Index 2 = Day 2, ...
+ * - To add more dailies: add names to the end of ADDED_DAILY_PLAYERS (not to BASE_DAILY_PLAYERS:
+ *   changing the length of the base list reshuffles every puzzle, including past ones).
+ * - After any edit run: node scripts/check-answers.mjs
  * - If there are more days than players, the list cycles (e.g. after the last name it wraps to the first).
  *
  * To reset to "Day 1": set DAILY_PUZZLE_EPOCH to today's date in America/New_York (YYYY-MM-DD),
@@ -244,7 +245,7 @@ const BASE_DAILY_PLAYERS = [
   "Serge Ibaka",
   "Tim Duncan",
   "Chris Mullin",
-  "Žydrūnas Ilgauskas",
+  "Zydrunas Ilgauskas",
   "Malik Monk",
   "Ja Morant",
   "Shawn Marion",
@@ -491,7 +492,8 @@ const DAILY_HOLIDAY_PINS = [
   { index: 273, player: 'Kobe Bryant', note: 'Daily #274, Christmas Day 2026-12-25' },
 ];
 
-const applyHolidayPins = (list, pins) => {
+/** Swap each pinned player into its slot; whoever was there takes the pinned player's old slot. */
+const applyPins = (list, pins) => {
   const out = [...list];
   for (const { index, player } of pins) {
     const from = out.indexOf(player);
@@ -501,7 +503,71 @@ const applyHolidayPins = (list, pins) => {
   return out;
 };
 
-export const DAILY_PLAYERS = applyHolidayPins(
-  shuffleDeterministic(BASE_DAILY_PLAYERS, `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-daily`),
-  DAILY_HOLIDAY_PINS
+/**
+ * Change a finished rotation without reshuffling it:
+ * - replacements: overwrite a slot (used where the shuffle had a repeat of an earlier answer)
+ * - additions: new players appended after the last slot
+ * - pins: bring an addition forward into a slot; the player it displaces moves to the end
+ * Keys are puzzle numbers (Daily #N is on 2026-03-26 plus N days). Only touch future puzzles.
+ */
+export const updateRotation = (list, { replacements, additions, pins }) => {
+  const out = [...list];
+  for (const [number, player] of Object.entries(replacements)) out[Number(number) - 1] = player;
+  return applyPins(
+    [...out, ...additions],
+    Object.entries(pins).map(([number, player]) => ({ index: Number(number) - 1, player }))
+  );
+};
+
+// 2026-27 season update. These slots repeated a player already used earlier in the list.
+const DAILY_REPLACEMENTS = {
+  298: 'Cooper Flagg',
+  308: 'Jaden McDaniels',
+  309: 'Ivica Zubac',
+  355: 'Donovan Clingan',
+};
+
+const ADDED_DAILY_PLAYERS = [
+  'Dylan Harper',
+  'Nickeil Alexander-Walker',
+  'Aaron Gordon',
+  'VJ Edgecombe',
+  'Jonathan Kuminga',
+  'Ayo Dosunmu',
+  'Cedric Coward',
+  'Andrew Nembhard',
+  'Luguentz Dort',
+  'Zach Edey',
+  "De'Andre Hunter",
+  'Jared McCain',
+  'Rui Hachimura',
+  'Matas Buzelis',
+  'Alex Sarr',
+  'Ace Bailey',
+  'Zaccharie Risacher',
+  // 2026-27 rookies
+  'AJ Dybantsa',
+  'Darius Acuff Jr.',
+  'Darryn Peterson',
+  'Cameron Boozer',
+];
+
+// Bring some of the additions forward so they show up this season.
+const DAILY_PINS = {
+  288: 'Nickeil Alexander-Walker',
+  320: 'Dylan Harper',
+  328: 'Aaron Gordon',
+  338: 'Ayo Dosunmu',
+  349: 'VJ Edgecombe',
+  359: 'Jonathan Kuminga',
+  367: 'Cedric Coward',
+  375: 'Andrew Nembhard',
+};
+
+export const DAILY_PLAYERS = updateRotation(
+  applyPins(
+    shuffleDeterministic(BASE_DAILY_PLAYERS, `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-daily`),
+    DAILY_HOLIDAY_PINS
+  ),
+  { replacements: DAILY_REPLACEMENTS, additions: ADDED_DAILY_PLAYERS, pins: DAILY_PINS }
 );

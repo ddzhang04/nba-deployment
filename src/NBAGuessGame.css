@@ -169,7 +169,7 @@ button, input, textarea, select {
     max-width: min(280px, 100%);
   }
 
-  /* More / About: own row, link-style — keeps tools row to three compact actions */
+  /* More / About: own row, link-style; keeps tools row to three compact actions */
   .header-buttons > .header-buttons__more {
     align-self: center;
     margin-top: 0;
@@ -668,6 +668,11 @@ button, input, textarea, select {
   box-shadow: 0 6px 16px rgba(59, 130, 246, 0.4);
 }
 
+/* Version + season note at the page bottom, shown only where the header hides them (480px and down) */
+.nm-phone-footer {
+  display: none;
+}
+
 /* ========== Mobile & touch compatibility ========== */
 @media (max-width: 768px) {
   .game-content {
@@ -790,6 +795,15 @@ button, input, textarea, select {
     display: none !important;
   }
 
+  .nm-phone-footer {
+    display: block;
+    margin: 10px 0 4px;
+    text-align: center;
+    font-size: 11px;
+    line-height: 1.3;
+    color: #8b98a9;
+  }
+
   .game-header {
     padding: 6px 8px !important;
   }
@@ -825,7 +839,7 @@ button, input, textarea, select {
 }
 
 /* Touch-friendly: minimum 44px tap targets for interactive elements.
-   Scope header toolbars only — do not target every .game-header button or mode
+   Scope header toolbars only: do not target every .game-header button or mode
    pills (Daily / Hardcore / Free Play) inherit huge padding and add excess scroll. */
 @media (pointer: coarse) {
   .header-buttons button {
@@ -1015,8 +1029,6 @@ button, input, textarea, select {
   animation-delay: var(--d);
 }
 
-/* Gmail must use OAuth — prominent in-modal alert (not a separate window). */
-
 /* How-to modal layout tweaks */
 .nm-howto-mode-row {
   text-align: left;
@@ -1088,7 +1100,7 @@ button, input, textarea, select {
   }
 }
 
-/* Similarity ceiling — bright yellow */
+/* Similarity ceiling: bright yellow */
 .nm-ceiling-hint {
   margin: 0 auto 12px;
   max-width: 42rem;

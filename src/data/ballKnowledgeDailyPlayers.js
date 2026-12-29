@@ -1,10 +1,12 @@
 /**
  * Hardcore Daily — Same calendar logic as Daily, different player list.
  * Edit this file to change which player is used each day for Hardcore Daily.
+ * Add new players to ADDED_HARDCORE_PLAYERS, not the base list (that would reshuffle past puzzles),
+ * then run: node scripts/check-answers.mjs
  * Uses the same epoch as the main Daily (same day index = same puzzle #).
  */
 
-import { DAILY_PUZZLE_EPOCH, ROTATION_SHUFFLE_SEED_EPOCH, ROTATION_SHUFFLE_VERSION, shuffleDeterministic } from './dailyPlayers.js';
+import { DAILY_PUZZLE_EPOCH, ROTATION_SHUFFLE_SEED_EPOCH, ROTATION_SHUFFLE_VERSION, shuffleDeterministic, updateRotation } from './dailyPlayers.js';
 
 export { DAILY_PUZZLE_EPOCH };
 
@@ -69,7 +71,7 @@ const BASE_HARDCORE_DAILY_PLAYERS = [
   "Samuel Dalembert",
   "Tyreke Evans",
   "Carlos Delfino",
-  "Jonathan Simmons",
+  "Jonathon Simmons",
   "Chris Andersen",
   "Dario Šarić",
   "Daniel Theis",
@@ -389,7 +391,54 @@ const BASE_HARDCORE_DAILY_PLAYERS = [
   "Michael Kidd-Gilchrist",
 ];
 
-export const BALL_KNOWLEDGE_DAILY_PLAYERS = shuffleDeterministic(
-  BASE_HARDCORE_DAILY_PLAYERS,
-  `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-hardcore`
+// 2026-27 season update; see updateRotation in dailyPlayers.js. Keys are puzzle numbers.
+// This slot repeated a player already used earlier in the list.
+const HARDCORE_REPLACEMENTS = {
+  306: 'Toumani Camara',
+};
+
+const ADDED_HARDCORE_PLAYERS = [
+  'Ajay Mitchell',
+  'Ty Jerome',
+  'Davion Mitchell',
+  'Anthony Black',
+  'Quentin Grimes',
+  'Neemias Queta',
+  'Obi Toppin',
+  'Kyshawn George',
+  'Peyton Watson',
+  'Daniss Jenkins',
+  'Tari Eason',
+  'Saddiq Bey',
+  'Isaiah Joe',
+  'Ryan Rollins',
+  'Tre Jones',
+  'Bones Hyland',
+  'Naji Marshall',
+  'Aaron Wiggins',
+  'Julian Champagnie',
+  'Jalen Smith',
+  'Cam Spencer',
+];
+
+// Bring some of the additions forward so they show up this season.
+const HARDCORE_PINS = {
+  290: 'Davion Mitchell',
+  299: 'Ajay Mitchell',
+  314: 'Quentin Grimes',
+  322: 'Ty Jerome',
+  331: 'Neemias Queta',
+  340: 'Anthony Black',
+  350: 'Obi Toppin',
+  358: 'Kyshawn George',
+  365: 'Peyton Watson',
+  371: 'Daniss Jenkins',
+};
+
+export const BALL_KNOWLEDGE_DAILY_PLAYERS = updateRotation(
+  shuffleDeterministic(
+    BASE_HARDCORE_DAILY_PLAYERS,
+    `${ROTATION_SHUFFLE_SEED_EPOCH}-${ROTATION_SHUFFLE_VERSION}-hardcore`
+  ),
+  { replacements: HARDCORE_REPLACEMENTS, additions: ADDED_HARDCORE_PLAYERS, pins: HARDCORE_PINS }
 );

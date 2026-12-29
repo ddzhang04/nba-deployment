@@ -4,16 +4,17 @@
 //
 // Names in the API can include accents (e.g. Dončić), so we normalize names when matching.
 
+// Digits are kept so a namesake such as "Larry Johnson (1978)" does not match "Larry Johnson".
 export function normalizePlayerName(name) {
   return String(name || '')
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
-    .replace(/[^a-zA-Z]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
     .toLowerCase();
 }
 
 // Players whose last NBA All-Star was in 1985 or earlier (excluded so only 1986+ All-Stars).
-// Do NOT include anyone who was an All-Star in 1986 or later (e.g. Jack Sikma, Marques Johnson).
+// Do NOT include anyone who was an All-Star in 1986 or later (e.g. Marques Johnson).
 // To verify: basketball-reference.com/allstar/ (year-by-year) or player pages for last All-Star year.
 const LAST_ALL_STAR_BEFORE_1986_KEYS = new Set([
   'Paul Arizin', 'Elgin Baylor', 'Walt Bellamy', 'Zelmo Beaty', 'Dave Bing', 'Otis Birdsong',
@@ -54,7 +55,8 @@ const LAST_ALL_STAR_BEFORE_1986_KEYS = new Set([
   'Reggie Theus', 'Phil Smith', 'Jerry Sloan', 'Paul Silas', 'Frank Selvy',
   'Kenny Sears', 'Fred Scolari', 'Red Rocha', 'John Johnson', 'Eddie Johnson',
   'Hot Rod Hundley', 'Joe Fulks', 'Dike Eddleman', 'Walter Dukes', 'Don Buse',
-  'Leo Barnhorst', 'Jamaal Wilkes', 'Maurice Stokes', 'Bob Love'
+  'Leo Barnhorst', 'Jamaal Wilkes', 'Maurice Stokes', 'Bob Love',
+  'Jack Sikma', 'Bill Walton', 'Bill Cartwright'
 ].map(normalizePlayerName));
 
 const ALL_STAR_DATASET = `
@@ -617,7 +619,7 @@ function parseAllStarDataset(text) {
     const cleanedName = rawName
       .trim()
       .replace(/\s+/g, ' ')
-      .replace(/[†‡§\*\^]+/g, ''); // safety: strip footnote markers if present
+      .replace(/[†‡§*^]+/g, ''); // safety: strip footnote markers if present
 
     if (cleanedName) names.push(cleanedName);
   }
