@@ -4112,13 +4112,18 @@ const NBAGuessGame = () => {
                 </a>
                 <a
                   className="nm-more-games__card"
-                  href="https://budgetball.joshuamoy.com/"
+                  href="https://joshuamoy.com/budgetball/"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <span className="nm-more-games__title">NBA Budget Ball</span>
                   <span className="nm-more-games__desc">Build a champion on a budget: salary cap roster builder and season sim.</span>
                   <span className="nm-more-games__cta">Play →</span>
+                </a>
+                <a className="nm-more-games__card" href="https://joshuamoy.com/" target="_blank" rel="noopener noreferrer">
+                  <span className="nm-more-games__title">Joshua Moy</span>
+                  <span className="nm-more-games__desc">More games and data projects.</span>
+                  <span className="nm-more-games__cta">joshuamoy.com →</span>
                 </a>
               </div>
             </div>
@@ -4858,6 +4863,9 @@ const NBAGuessGame = () => {
         {/* Phones only: the header hides the version and season note there. */}
         <p className="nm-phone-footer">
           Version {APP_VERSION} · {DATA_STATUS.season} season so far, as of {DATA_STATUS.asOf}
+        </p>
+        <p className="nm-site-link">
+          More from Joshua Moy: <a href="https://joshuamoy.com/" target="_blank" rel="noopener noreferrer">joshuamoy.com</a>
         </p>
       </div>
     </div>

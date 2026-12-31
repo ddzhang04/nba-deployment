@@ -612,3 +612,14 @@ div[style*='position: fixed'][style*='inset: 0'] h2 {
     animation: none;
   }
 }
+
+.nm-site-link {
+  margin: 18px 0 8px;
+  text-align: center;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.nm-site-link a {
+  color: #93c5fd;
+}
