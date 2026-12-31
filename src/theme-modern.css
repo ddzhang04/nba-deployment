@@ -623,3 +623,8 @@ div[style*='position: fixed'][style*='inset: 0'] h2 {
 .nm-site-link a {
   color: #93c5fd;
 }
+
+/* Phones: every button is easy to tap (Pick a past day was 28px tall). */
+@media (max-width: 768px) {
+  .game-header button { min-height: 44px !important; font-size: 14px !important; padding-left: 6px !important; padding-right: 6px !important; }
+}

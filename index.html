@@ -10,12 +10,15 @@
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="NBA Mantle" />
     <meta name="twitter:description" content="Guess the mystery NBA player by finding similar players. Daily puzzle and unlimited free play modes." />
-    <link rel="icon" type="image/svg+xml" href="/Basketball.svg" />
+    <link rel="icon" href="/favicon.ico?v=5" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/psf-96.png?v=5" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=5" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0d1117" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800;900&family=Archivo:wght@600;700;800;900&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@600&family=Barlow:wght@500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <noscript>
@@ -26,8 +29,35 @@
     <style>
       #sf-bar{position:sticky;top:0;z-index:20000;height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;padding:0 10px;background:#12110d;border-bottom:2px solid #d9b431;color:#f4f1e6;font:600 14px/1.1 Barlow,system-ui,sans-serif;text-decoration:none}
       #sf-bar b{background:#d9b431;color:#12110d;border-radius:6px;padding:7px 12px;white-space:nowrap}
+      #sf-pop{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(8,7,5,.86);font-family:Barlow,system-ui,sans-serif}
+      #sf-pop[hidden]{display:none}
+      #sf-pop>div{width:100%;max-width:440px;box-sizing:border-box;padding:26px 22px 14px;border:3px solid #d9b431;border-radius:12px;background:#1a1812;color:#f4f1e6;text-align:center}
+      #sf-pop h2{margin:10px 0 6px;font:600 32px/1.15 Oswald,Impact,sans-serif;color:#f4f1e6;text-transform:uppercase}
+      #sf-pop p{margin:0 0 18px;font-size:18px;line-height:1.4;color:#d6cfbd}
+      #sf-pop a{display:block;padding:18px 10px;border-radius:8px;background:#d9b431;color:#12110d;font:600 23px/1.2 Oswald,Impact,sans-serif;text-decoration:none}
+      #sf-pop a:focus-visible{outline:3px solid #f4f1e6;outline-offset:3px}
+      #sf-pop button{min-height:48px;margin-top:6px;padding:0 16px;border:0;background:none;color:#d6cfbd;font:500 16px Barlow,system-ui,sans-serif;text-decoration:underline;cursor:pointer}
     </style>
-    <a id="sf-bar" href="https://playstartingfive.com/#/mantle"><span>Mantle moved to Starting Five</span><b>Play the new version</b></a>
+    <a id="sf-bar" href="https://playstartingfive.com/#/mantle"><span>Mantle moved to Starting Five</span><b>PLAY IT THERE</b></a>
+    <div id="sf-pop" role="dialog" aria-modal="true" aria-labelledby="sf-t" hidden>
+      <div>
+        <img src="/psf-192.png?v=5" alt="" width="84" height="84" />
+        <h2 id="sf-t">Mantle has a new home</h2>
+        <p>Same daily game, with a shot chart, live stats and a new Auction Daily to play after it.</p>
+        <a href="https://playstartingfive.com/#/mantle">PLAY THE NEW MANTLE</a>
+        <button type="button">Stay on the old one</button>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var p = document.getElementById('sf-pop'), k = 'sf-moved', d = new Date().toDateString();
+        try { if (localStorage.getItem(k) === d) return; } catch (e) {}
+        p.hidden = false; p.querySelector('a').focus({ preventScroll: true });
+        function bye() { p.hidden = true; try { localStorage.setItem(k, d); } catch (e) {} }
+        p.querySelector('button').onclick = bye;
+        document.addEventListener('keydown', function (e) { if (p.hidden) return; if (e.key === 'Escape') bye(); if (e.key === 'Tab') { e.preventDefault(); var b = p.querySelector('button'), a = p.querySelector('a'); (document.activeElement === a ? b : a).focus(); } }, true);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

@@ -673,9 +673,8 @@ const NBAGuessGame = () => {
     if (forced === 'xmas') return 'xmas';
     const md = String(todayYmdNY || '').slice(5);
     if (!md) return null;
-    return md >= '12-20' || md <= '01-01' ? 'xmas' : null;
+    return md >= '12-20' && md <= '12-25' ? 'xmas' : null;
   }, [todayYmdNY]);
-  const isChristmasDay = String(todayYmdNY || '').slice(5) === '12-25';
   const lastTodayYmdNYRef = useRef(null);
   useEffect(() => {
     if (!todayYmdNY) return;
@@ -1523,18 +1522,8 @@ const NBAGuessGame = () => {
     const inputEl = guessSectionRef.current;
     if (!inputEl || (!historyEl && !cardEl)) return;
 
-    // Keep the guess box on screen so they can keep guessing...
-    try {
-      const r = inputEl.getBoundingClientRect();
-      // When the guess list sits under the guess box (phones/tablets), line the
-      // guess box up with the top of the screen so the list gets the rest of it.
-      const stacked = window.matchMedia?.('(max-width: 1099px)').matches;
-      if (stacked ? Math.abs(r.top) > 12 : r.top < 0 || r.bottom > window.innerHeight) {
-        inputEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    } catch {}
-
-    // ...and bring the new result into view inside the guess list.
+    // The page itself never moves after a guess. Only the guess list scrolls.
+    // Bring the new result into view inside the guess list.
     if (cardEl) {
       scrollCardIntoList(cardEl);
     } else {
@@ -2568,14 +2557,6 @@ const NBAGuessGame = () => {
             <p style={{ color: '#dbeafe', margin: '0 0 4px', fontSize: '0.95rem', lineHeight: 1.25, fontWeight: 700 }}>
               Guess the mystery NBA player - each guess shows your similarity score.
             </p>
-            {holidayTheme === 'xmas' && (
-              <div className="nm-holiday-banner" role="note">
-                <span aria-hidden="true">🎄</span>
-                {isChristmasDay
-                  ? "Christmas Day puzzle: today's mystery player has plenty of Christmas Day history."
-                  : 'Happy holidays from NBA Mantle. Christmas Day has a special daily.'}
-              </div>
-            )}
             <div className="game-header__season-note" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.84rem', margin: '0 0 4px', lineHeight: 1.25 }}>
               Includes the current <strong>{DATA_STATUS.season}</strong> NBA season so far (as of {DATA_STATUS.asOf}).
             </div>
